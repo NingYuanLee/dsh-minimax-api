@@ -24,8 +24,6 @@ export const AUDIO_FORMATS = ['mp3', 'pcm', 'flac', 'wav', 'pcmu_raw', 'pcmu_wav
 export const IMAGE_STYLE_TYPES = ['漫画', '元气', '中世纪', '水彩'];
 // v2 视频的提示词扩展模式，仅 MiniMax-H3-Max 支持。
 export const PROMPT_EXPANSION_MODES = ['disabled', 'balanced', 'quality'];
-// v2 视频的四个模型。
-export const VIDEO_V2_MODELS = ['MiniMax-H3', 'MiniMax-H3-Highspeed', 'MiniMax-H3-Lite', 'MiniMax-H3-Max'];
 // M Plan 额度查询端点固定在 www 主机上（官方 FAQ 的 curl 就是这么写的），与 API 主机不同。
 export const QUOTA_HOSTS = { 'api.minimax.io': 'www.minimax.io', 'api.minimax.cn': 'www.minimax.cn', 'api.minimaxi.com': 'www.minimaxi.com' };
 // 官方文档给出的语音音色情绪。
@@ -54,11 +52,6 @@ export function normalizeApiRoot(root) {
   const value = String(root || '').trim().replace(/\/+$/, '');
   if (!value) return DEFAULT_API_ROOT;
   return value.replace(/\/(v1|v2|anthropic)$/, '');
-}
-
-// H3 系走 v2 接口，其余（Hailuo 系）走 v1 接口。
-export function isVideoV2(model) {
-  return /^MiniMax-H3/i.test(String(model || ''));
 }
 
 export function audioMime(format) {
@@ -160,62 +153,33 @@ export async function requestJson({ apiRoot, apiKey, fetchImpl = fetch, signal, 
   return payload;
 }
 
-// 文生图与图生图共用一个端点：图生图多传 subject_reference。
-export async function createImage({ apiRoot, apiKey, fetchImpl, signal, model = 'image-01', prompt, aspect_ratio, width, height, n, seed, prompt_optimizer, response_format = 'url', subject_reference, style, aigc_watermark }) {
-  const body = { model, prompt };
-  if (aspect_ratio) body.aspect_ratio = aspect_ratio;
-  if (Number.isInteger(width)) body.width = width;
-  if (Number.isInteger(height)) body.height = height;
-  if (Number.isInteger(n)) body.n = n;
-  if (Number.isInteger(seed)) body.seed = seed;
-  if (typeof prompt_optimizer === 'boolean') body.prompt_optimizer = prompt_optimizer;
-  if (response_format) body.response_format = response_format;
-  if (Array.isArray(subject_reference) && subject_reference.length) body.subject_reference = subject_reference;
-  // 画风只对 image-01-live 生效，校验在 media.js 里做。
-  if (style && typeof style === 'object' && style.style_type) {
-    body.style = { style_type: style.style_type };
-    if (Number.isFinite(style.style_weight)) body.style.style_weight = style.style_weight;
+// 图片接口：请求体由 media.js 按官方规格组装，这里只负责发送与取结果。
+// H3-Image（文生图 / 编辑）结果在 data[]，旧接口（image-01 系列）在 data.image_urls / image_base64。
+export async function createImageH3({ apiRoot, apiKey, fetchImpl, signal, path, body }) {
+  const payload = await requestJson({ apiRoot, apiKey, fetchImpl, signal, method: 'POST', path, body });
+  const items = Array.isArray(payload?.data) ? payload.data : [];
+  const images = items
+    .map(item => (typeof item?.url === 'string' && item.url ? { url: item.url } : typeof item?.b64_json === 'string' && item.b64_json ? { base64: item.b64_json } : null))
+    .filter(Boolean);
+  if (!images.length) {
+    const failure = items.find(item => item?.error)?.error;
+    throw new MiniMaxError('MiniMax 图片接口没有返回图片' + (failure?.message ? '：' + failure.message : ''));
   }
-  if (typeof aigc_watermark === 'boolean') body.aigc_watermark = aigc_watermark;
-  const payload = await requestJson({ apiRoot, apiKey, fetchImpl, signal, method: 'POST', path: '/v1/image_generation', body });
+  return { images, urls: images.filter(image => image.url).map(image => image.url), outputFormat: payload?.output_format };
+}
+
+export async function createImageLegacy({ apiRoot, apiKey, fetchImpl, signal, path, body }) {
+  const payload = await requestJson({ apiRoot, apiKey, fetchImpl, signal, method: 'POST', path, body });
   const urls = pickList(payload, 'image_urls');
   const base64 = pickList(payload, 'image_base64');
-  return {
-    images: [...urls.map(url => ({ url })), ...base64.map(value => ({ base64: value }))],
-    urls,
-    requestId: typeof payload?.id === 'string' ? payload.id : undefined,
-  };
+  const images = [...urls.map(url => ({ url })), ...base64.map(value => ({ base64: value }))];
+  if (!images.length) throw new MiniMaxError('MiniMax 图片接口没有返回图片');
+  return { images, urls, requestId: typeof payload?.id === 'string' ? payload.id : undefined };
 }
 
-// v1 视频（Hailuo 系）：文生视频用 prompt，图生视频用 first_frame_image。
-export async function createVideoV1({ apiRoot, apiKey, fetchImpl, signal, model, prompt, duration, resolution, prompt_optimizer, fast_pretreatment, first_frame_image }) {
-  const body = { model, prompt };
-  if (Number.isInteger(duration)) body.duration = duration;
-  if (resolution) body.resolution = resolution;
-  if (typeof prompt_optimizer === 'boolean') body.prompt_optimizer = prompt_optimizer;
-  if (typeof fast_pretreatment === 'boolean') body.fast_pretreatment = fast_pretreatment;
-  if (first_frame_image) body.first_frame_image = first_frame_image;
-  const payload = await requestJson({ apiRoot, apiKey, fetchImpl, signal, method: 'POST', path: '/v1/video_generation', body });
-  const taskId = typeof payload?.task_id === 'string' ? payload.task_id : '';
-  if (!taskId) throw new MiniMaxError('MiniMax 视频接口没有返回任务 ID');
-  return { taskId };
-}
-
-// v2 视频（H3 系）：多模态 content 数组，resolution 与 duration 必填。
-export async function createVideoV2({ apiRoot, apiKey, fetchImpl, signal, model, content, resolution, duration, ratio, extra, aigc_watermark }) {
-  const body = {
-    model,
-    content: Array.isArray(content) && content.length ? content : [{ type: 'text', text: '' }],
-    resolution,
-    duration,
-  };
-  if (ratio) body.ratio = ratio;
-  // extra 是封闭对象，只有 prompt_expansion_mode 一个键。
-  if (extra && typeof extra === 'object' && extra.prompt_expansion_mode) {
-    body.extra = { prompt_expansion_mode: extra.prompt_expansion_mode };
-  }
-  if (typeof aigc_watermark === 'boolean') body.aigc_watermark = aigc_watermark;
-  const payload = await requestJson({ apiRoot, apiKey, fetchImpl, signal, method: 'POST', path: '/v2/video_generation', body });
+// 视频任务：v1 与 v2 都返回 task_id，后续查询走各自的查询接口。
+export async function createVideoTask({ apiRoot, apiKey, fetchImpl, signal, path, body }) {
+  const payload = await requestJson({ apiRoot, apiKey, fetchImpl, signal, method: 'POST', path, body });
   const taskId = typeof payload?.task_id === 'string' ? payload.task_id : '';
   if (!taskId) throw new MiniMaxError('MiniMax 视频接口没有返回任务 ID');
   return { taskId };
@@ -225,6 +189,7 @@ export async function queryVideoV1({ apiRoot, apiKey, fetchImpl, signal, taskId 
   const payload = await requestJson({ apiRoot, apiKey, fetchImpl, signal, method: 'GET', path: '/v1/query/video_generation', query: { task_id: taskId } });
   return {
     status: normalizeVideoStatus(payload?.status),
+    raw: typeof payload?.status === 'string' ? payload.status : undefined,
     taskId: typeof payload?.task_id === 'string' ? payload.task_id : taskId,
     fileId: typeof payload?.file_id === 'string' && payload.file_id ? payload.file_id : undefined,
     width: payload?.video_width,
@@ -238,6 +203,7 @@ export async function queryVideoV2({ apiRoot, apiKey, fetchImpl, signal, taskId 
   const task = payload?.task || {};
   return {
     status: normalizeVideoStatus(task.status),
+    raw: typeof task.status === 'string' ? task.status : undefined,
     taskId: typeof task.id === 'string' ? task.id : taskId,
     downloadUrl: typeof task.content?.url === 'string' && task.content.url ? task.content.url : undefined,
     error: typeof task.error?.message === 'string' ? task.error.message : undefined,
@@ -329,6 +295,7 @@ export async function querySpeechAsync({ apiRoot, apiKey, fetchImpl, signal, tas
   const status = String(payload?.status || '').trim().toLowerCase();
   return {
     status: status === 'success' ? 'success' : status === 'failed' || status === 'expired' ? 'failed' : 'processing',
+    raw: typeof payload?.status === 'string' ? payload.status : undefined,
     taskId: payload?.task_id !== undefined && payload?.task_id !== null ? String(payload.task_id) : String(taskId),
     fileId: payload?.file_id !== undefined && payload?.file_id !== null ? String(payload.file_id) : undefined,
     error: status === 'expired' ? '异步语音任务已过期（下载链接只有 9 小时有效期）' : undefined,
@@ -432,6 +399,27 @@ function tightest(rows, percentKey, resetKey) {
   };
 }
 
+/**
+ * 把缺省值从 undefined 换成 null。
+ *
+ * 额度快照会作为工具结果交给模型，而工具输出必须是无损 JSON：JSON.stringify
+ * 会直接丢掉值为 undefined 的键，序列化后再解析就与原对象不相等，宿主判定
+ * 「value is not lossless JSON」并拒绝这次调用。字段缺失一律写成 null，
+ * 前端按 Number.isFinite 判定有无数值，null 与 undefined 的表现一致。
+ *
+ * @param {object} value 归一化后的对象。
+ * @returns {object} 不含 undefined 值的副本。
+ */
+function withExplicitNulls(value) {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(withExplicitNulls);
+  const result = {};
+  for (const [key, item] of Object.entries(value)) {
+    result[key] = item === undefined ? null : withExplicitNulls(item);
+  }
+  return result;
+}
+
 export function normalizeQuota(payload) {
   const body = payload && typeof payload === 'object' ? payload : {};
   const data = body.data && typeof body.data === 'object' ? body.data : body;
@@ -459,13 +447,13 @@ export function normalizeQuota(payload) {
   weekly.resetAt = weekly.resetAt ?? weeklyPercent.resetAt;
   const remainsTime = Number(pick('remains_time'));
   const intervalRemains = models.map(row => row.intervalRemainsTimeMs).filter(value => Number.isFinite(value));
-  return {
+  return withExplicitNulls({
     interval5h: interval,
     weekly,
     // 5 小时窗口剩余毫秒数（实时倒计时，不是 token 计数）
     remainsTimeMs: Number.isFinite(remainsTime) ? remainsTime : (intervalRemains.length ? Math.min(...intervalRemains) : undefined),
     models,
-  };
+  });
 }
 
 export async function fetchQuota({ apiRoot, apiKey, fetchImpl = fetch, signal, origin }) {
@@ -486,5 +474,5 @@ export async function fetchQuota({ apiRoot, apiKey, fetchImpl = fetch, signal, o
     throw new MiniMaxError('查询 M Plan 额度失败：HTTP ' + response.status, { status: response.status });
   }
   raiseFromPayload(payload, response.status);
-  return { host: host || new URL(base).hostname, ...normalizeQuota(payload), raw: payload };
+  return withExplicitNulls({ host: host || new URL(base).hostname, ...normalizeQuota(payload), raw: payload });
 }

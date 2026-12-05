@@ -77,6 +77,20 @@ test('额度归一化：usage_count 按「剩余」解读，换算出已用与�
   assert.equal(quota.models[0].remaining, 4500000);
 });
 
+test('额度快照是无损 JSON：序列化再解析与原对象一致', () => {
+  // 额度快照会作为工具结果交给模型，宿主要求它是无损 JSON：
+  // JSON.stringify 会丢掉值为 undefined 的键，宿主因此判定「value is not lossless JSON」。
+  for (const payload of [{}, { model_remains: [{ model_name: 'general' }] }, okBody]) {
+    const quota = normalizeQuota(payload);
+    const text = JSON.stringify(quota);
+    assert.deepEqual(JSON.parse(text), quota, '序列化再解析应与原对象相等');
+    assert.doesNotMatch(text, /null.*undefined/, '不应残留 undefined');
+    for (const value of Object.values(quota.interval5h)) {
+      assert.notEqual(value, undefined, '缺省字段写成 null 而不是 undefined');
+    }
+  }
+});
+
 test('额度归一化：字段自相矛盾（usage > total）时按已用解读', () => {
   const quota = normalizeQuota({ current_interval_total_count: 100, current_interval_usage_count: 130 });
   assert.equal(quota.interval5h.remaining, 0, '剩余不会出现负数');

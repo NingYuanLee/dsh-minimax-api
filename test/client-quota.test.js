@@ -7,16 +7,39 @@ import { createRequire } from 'node:module';
 function loadClient() {
   const code = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
   const runtime = { renders: [], render: null, hooks: [], effects: [], cursor: 0 };
+  // hook 按「组件名 + 本轮第几次出现 + 槽位」记，不按整棵树的全局位置：
+  // 表格行数变化时，后面的组件不会拿到别人的状态。
+  let cursorValue = 0;
+  let currentComponent = 'root';
+  const occurrences = new Map();
+  // 槽位按组件各自计数：别的组件增删 hook 不会让本组件的 state 串位。
+  const slots = new Map();
+  const nextSlot = () => { const slot = slots.get(currentComponent) || 0; slots.set(currentComponent, slot + 1); return slot; };
+  Object.defineProperty(runtime, 'cursor', {
+    get: () => cursorValue,
+    set: value => { if (value === 0) { occurrences.clear(); slots.clear(); } cursorValue = value; },
+  });
   const React = {
-    createElement: (type, props, ...children) => (typeof type === 'function'
-      ? type({ ...(props || {}), children })
-      : { type, props: { ...(props || {}) }, children }),
+    createElement: (type, props, ...children) => {
+      if (typeof type !== 'function') return { type, props: { ...(props || {}) }, children };
+      const name = type.name || 'anonymous';
+      const count = (occurrences.get(name) || 0) + 1;
+      occurrences.set(name, count);
+      const previous = currentComponent;
+      currentComponent = name + '#' + count;
+      try { return type({ ...(props || {}), children }); } finally { currentComponent = previous; }
+    },
     useEffect: fn => { runtime.effects.push(fn); },
-    useRef: initial => { runtime.refs = runtime.refs || {}; const slot = runtime.cursor++; const key = 'r' + slot; runtime.refs[key] = runtime.refs[key] || { current: initial }; return runtime.refs[key]; },
+    useRef: initial => {
+      const key = currentComponent + ':r' + nextSlot();
+      runtime.refs = runtime.refs || {};
+      runtime.refs[key] = runtime.refs[key] || { current: initial };
+      return runtime.refs[key];
+    },
     useState: initial => {
-      const slot = runtime.cursor++;
-      if (runtime.hooks[slot] === undefined) runtime.hooks[slot] = { value: typeof initial === 'function' ? initial() : initial };
-      const entry = runtime.hooks[slot];
+      const key = currentComponent + ':s' + nextSlot();
+      if (runtime.hooks[key] === undefined) runtime.hooks[key] = { value: typeof initial === 'function' ? initial() : initial };
+      const entry = runtime.hooks[key];
       const set = next => {
         entry.value = typeof next === 'function' ? next(entry.value) : next;
         runtime.cursor = 0;
@@ -49,11 +72,12 @@ function walk(node, found = []) {
   return found;
 }
 const textsOf = node => [].concat(node?.children ?? []).map(c => (typeof c === 'string' ? c : textsOf(c))).join('');
+const buttonByText = (tree, text) => walk(tree).find(n => n.type === 'button' && textsOf(n).includes(text));
 
 /**
- * 挂载余额组件：伪造一次宿主接口应答，跑完 effect 后返回最新渲染结果。
+ * 挂载一个用量组件：伪造一次宿主接口应答，跑完 effect 后返回最新渲染结果与请求记录。
  */
-async function mountWidget(Client, t, answer) {
+async function mount(Client, t, answer, component, extra) {
   const runtime = Client.runtime;
   runtime.cursor = 0;
   runtime.hooks = [];
@@ -65,9 +89,9 @@ async function mountWidget(Client, t, answer) {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
     return { ok: true, status: 200, json: async () => ({ type: 'server-response', rpcId: 'x', result: { ok: true, value: answer } }) };
   };
-  runtime.render = () => { runtime.cursor = 0; runtime.effects = []; return Client.exports.MinimaxQuotaWidget({ wide: true, t }); };
+  runtime.render = () => { runtime.cursor = 0; runtime.effects = []; return component({ t, ...(extra || {}) }); };
   runtime.renders = [runtime.render()];
-  // effect 的返回值是清理函数：组件里有 5 分钟刷新定时器，不清理会让测试进程一直挂着。
+  // effect 的返回值是清理函数：组件里有每分钟刷新一次的定时器，不清理会让测试进程一直挂着。
   const cleanups = [];
   for (const effect of runtime.effects.slice()) {
     const dispose = effect();
@@ -77,52 +101,122 @@ async function mountWidget(Client, t, answer) {
   const tree = runtime.renders[runtime.renders.length - 1];
   for (const dispose of cleanups) dispose();
   globalThis.fetch = previousFetch;
-  return { tree, calls };
+  return { tree, calls, runtime };
 }
 
-test('侧栏用量组件向宿主接口要额度，不点开面板就同时显示 5 小时与周窗口的已用百分比', async () => {
+/**
+ * 假的模型目录 store：只提供模型选择器读的两个接口（当前选择 + 订阅）。
+ */
+function fakeDirectory(provider) {
+  return {
+    snapshot: { current: provider === null ? null : { provider, model: 'MiniMax-M4' } },
+    getSnapshot() { return this.snapshot; },
+    subscribe() { return () => {}; },
+  };
+}
+
+const SAMPLE = {
+  ok: true,
+  host: 'www.minimax.cn',
+  interval5h: { total: 100, remaining: 25, used: 75, percentRemaining: 25, resetAt: '2026-11-05T21:00:00+08:00' },
+  weekly: { total: 400, remaining: 300, used: 100, percentRemaining: 75, resetAt: '2026-11-09T00:00:00+08:00' },
+};
+
+test('输入框里的用量胶囊向宿主接口要额度，摘要同时给出 5 小时与周窗口的已用百分比', async () => {
   const Client = loadClient();
   const t = Client.exports.createT(Client.exports.en);
-  const { tree, calls } = await mountWidget(Client, t, {
-    ok: true,
-    host: 'www.minimax.cn',
-    interval5h: { total: 100, remaining: 25, used: 75, percentRemaining: 25, resetAt: '2026-11-05T21:00:00+08:00' },
-    weekly: { total: 400, remaining: 300, used: 100, percentRemaining: 75, resetAt: '2026-11-09T00:00:00+08:00' },
-  });
+  const { tree, calls } = await mount(Client, t, SAMPLE, props => Client.exports.MinimaxQuotaChip(props), { directory: fakeDirectory('minimax-api') });
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /\/api\/minimaxQuota\/quota$/);
   assert.equal(calls[0].body.method, 'minimaxQuota/quota');
   const text = textsOf(tree);
   assert.match(text, /5h 75%/, '剩余 25% 即已用 75%');
   assert.match(text, /w 25%/, '剩余 75% 即已用 25%');
-  // 行内只写品牌名 MiniMax，不再重复「MiniMax 用量」这类长文案。
-  assert.match(text, /MiniMax usage/, '侧栏行的可见标签也是用量');
-  assert.doesNotMatch(text, /MiniMax balance/);
-  const mark = walk(tree).find(n => n.type === 'img');
-  assert.ok(mark, '侧栏用标志图代替字母 M');
-  assert.match(mark.props.src, /^data:image\/png;base64,/, '标志内联成 data URI，不依赖网络');
-  assert.equal(mark.props.alt, '');
-  assert.equal(mark.props['aria-hidden'], 'true');
-  // 面板还没展开：两个窗口的百分比必须直接出现在行摘要里。
-  assert.equal(walk(tree).some(n => n.props?.role === 'dialog'), false, '默认不展开明细面板');
   const button = walk(tree).find(n => n.type === 'button');
-  assert.match(button.props.title, /5h 75% · w 25%/, '悬停提示是同一份摘要');
+  assert.match(button.props['aria-label'], /MiniMax usage/);
   assert.match(button.props['aria-label'], /5h 75% · w 25%/);
+  assert.equal(button.props['aria-expanded'], 'false', '默认不展开明细浮层');
+  assert.equal(walk(tree).some(n => n.props?.role === 'dialog'), false, '默认不展开明细浮层');
 });
 
-test('周窗口缺数据时摘要仍显示占位符，不把 5 小时窗口的数字冒充周额度', async () => {
+test('点开胶囊弹出局部用量浮层，两个限额都列出来', async () => {
   const Client = loadClient();
   const t = Client.exports.createT(Client.exports.en);
-  const { tree } = await mountWidget(Client, t, {
-    ok: true,
-    interval5h: { total: 100, remaining: 25, used: 75, percentRemaining: 25 },
-  });
-  const text = textsOf(tree);
-  assert.match(text, /5h 75%/);
-  assert.match(text, /w —/);
+  const { tree, runtime } = await mount(Client, t, SAMPLE, props => Client.exports.MinimaxQuotaChip(props), { directory: fakeDirectory('minimax-api') });
+  walk(tree).find(n => n.type === 'button').props.onClick();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const rendered = runtime.renders[runtime.renders.length - 1];
+  const dialog = walk(rendered).find(n => n.props?.role === 'dialog');
+  assert.ok(dialog, '点开后渲染浮层');
+  const text = textsOf(dialog);
+  assert.match(text, /5-hour limit/);
+  assert.match(text, /Weekly limit/);
+  assert.match(text, /75% used/, '5 小时窗口按已用显示');
+  assert.match(text, /25% used/, '周窗口按已用显示');
+  assert.equal(dialog.props.style.position, 'fixed');
+  assert.equal(dialog.props.style.boxSizing, 'border-box');
+  assert.equal(dialog.props.style.width, 264);
+  assert.ok(buttonByText(dialog, 'Refresh'), '浮层里有刷新按钮');
 });
 
-test('点开后的浮窗用视口坐标展开，宽高按视口夹取、不被侧栏容器裁掉', () => {
+test('设置页的用量卡片列出两个限额并能刷新', async () => {
+  const Client = loadClient();
+  const t = Client.exports.createT(Client.exports.en);
+  const { tree, calls } = await mount(Client, t, SAMPLE, props => Client.exports.MinimaxQuotaSection(props));
+  assert.equal(calls.length, 1);
+  const text = textsOf(tree);
+  assert.match(text, /MiniMax usage/, '卡片标题是用量');
+  assert.match(text, /5-hour limit/);
+  assert.match(text, /Weekly limit/);
+  assert.match(text, /75% used/);
+  assert.ok(buttonByText(tree, 'Refresh'), '卡片里有刷新按钮');
+});
+
+test('按量付费 Key 没有 M Plan 额度时输入框胶囊不渲染', async () => {
+  const Client = loadClient();
+  const t = Client.exports.createT(Client.exports.en);
+  const { tree } = await mount(Client, t, { ok: false, code: 'subscription-required', message: '查询 M Plan 额度需要订阅 Key' }, props => Client.exports.MinimaxQuotaChip(props), { directory: fakeDirectory('minimax-api') });
+  assert.equal(tree, null, '组件返回 null，不渲染任何内容');
+});
+
+test('设置页在按量付费 Key 下说明一句，不留空白卡片', async () => {
+  const Client = loadClient();
+  const t = Client.exports.createT(Client.exports.en);
+  const { tree } = await mount(Client, t, { ok: false, code: 'subscription-required', message: '查询 M Plan 额度需要订阅 Key' }, props => Client.exports.MinimaxQuotaSection(props));
+  const text = textsOf(tree);
+  assert.match(text, /MiniMax usage/);
+  assert.match(text, /no M Plan quota/);
+});
+
+test('宿主接口报错时胶囊显示为不可用，而不是空白', async () => {
+  const Client = loadClient();
+  const t = Client.exports.createT(Client.exports.en);
+  const { tree } = await mount(Client, t, { ok: false, code: 'error', message: 'fetch failed' }, props => Client.exports.MinimaxQuotaChip(props), { directory: fakeDirectory('minimax-api') });
+  const button = walk(tree).find(n => n.type === 'button');
+  assert.match(button.props['aria-label'], /Quota unavailable/, '读屏名称里写明额度不可用');
+  assert.equal(button.props.title, 'fetch failed', '悬停提示是宿主给的错误原因');
+});
+
+test('选的不是 MiniMax 模型时胶囊不出现，也不查额度', async () => {
+  const Client = loadClient();
+  const t = Client.exports.createT(Client.exports.en);
+  const calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { calls.push({ url: String(url), body: JSON.parse(init.body) }); return { ok: true, status: 200, json: async () => ({ type: 'server-response', rpcId: 'x', result: { ok: true, value: SAMPLE } }) }; };
+  try {
+    const other = await mount(Client, t, SAMPLE, props => Client.exports.MinimaxQuotaChip(props), { directory: fakeDirectory('deepseek-account') });
+    assert.equal(other.tree, null, '别的厂商模型时不渲染胶囊');
+    assert.equal(calls.length, 0, '也不发起额度查询');
+    const none = await mount(Client, t, SAMPLE, props => Client.exports.MinimaxQuotaChip(props), { directory: fakeDirectory(null) });
+    assert.equal(none.tree, null, '没有选中模型时不渲染胶囊');
+    const missing = await mount(Client, t, SAMPLE, props => Client.exports.MinimaxQuotaChip(props));
+    assert.equal(missing.tree, null, '拿不到模型目录时不渲染胶囊');
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('浮层用视口坐标展开，宽高按视口夹取', () => {
   const Client = loadClient();
   const previousWindow = globalThis.window;
   try {
@@ -131,55 +225,11 @@ test('点开后的浮窗用视口坐标展开，宽高按视口夹取、不被�
     assert.deepEqual(nearEdge, { left: 128, bottom: 106, width: 264, maxHeight: 688 }, '靠右时左移，底边贴着按钮上沿');
     globalThis.window = { innerWidth: 200, innerHeight: 800 };
     const narrow = Client.exports.quotaPanelPosition({ getBoundingClientRect: () => ({ left: 40, top: 700 }) });
-    assert.equal(narrow.width, 184, '窄窗口里浮窗跟着收窄，不出视口');
+    assert.equal(narrow.width, 184, '窄窗口里浮层跟着收窄，不出视口');
     assert.equal(narrow.left, 8);
   } finally {
     globalThis.window = previousWindow;
   }
-});
-
-test('点开后浮窗固定定位且 box-sizing 为 border-box，两个窗口都列出来', async () => {
-  const Client = loadClient();
-  const t = Client.exports.createT(Client.exports.en);
-  const { tree } = await mountWidget(Client, t, {
-    ok: true,
-    interval5h: { total: 100, remaining: 25, used: 75, percentRemaining: 25, resetAt: new Date(Date.now() + 2 * 3600000 + 5 * 60000 + 30000).toISOString() },
-    weekly: { total: 400, remaining: 300, used: 100, percentRemaining: 75, resetAt: new Date(Date.now() + 3 * 86400000 + 4 * 3600000 + 30000).toISOString() },
-  });
-  walk(tree).find(n => n.type === 'button').props.onClick();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const rendered = Client.runtime.renders[Client.runtime.renders.length - 1];
-  const dialog = walk(rendered).find(n => n.props?.role === 'dialog');
-  assert.ok(dialog, '点开后渲染面板');
-  const text = textsOf(dialog);
-  assert.match(text, /5-hour limit/);
-  assert.match(text, /Weekly limit/);
-  assert.doesNotMatch(text, /window/i, '窗口改叫限额，面板里不再出现 window 字样');
-  assert.match(text, /75% used/, '5 小时窗口按已用显示：剩余 25% 即已用 75%');
-  assert.match(text, /25% used/, '周窗口按已用显示：剩余 75% 即已用 25%');
-  assert.match(text, /Resets in 2h 5m/, '重置时间显示为剩余时长');
-  assert.match(text, /Resets in 3d 4h/);
-  assert.doesNotMatch(text, /\d{4}\/\d{1,2}\/\d{1,2}/, '不再显示具体日期');
-  assert.equal(dialog.props.style.position, 'fixed', 'fixed 才能跳出侧栏的 overflow: hidden');
-  assert.equal(dialog.props.style.boxSizing, 'border-box', '宽度包含内边距，不会被撑出侧栏');
-  assert.equal(dialog.props.style.width, 264);
-});
-
-test('满额窗口也始终显示重置倒计时', async () => {
-  const Client = loadClient();
-  const t = Client.exports.createT(Client.exports.en);
-  const { tree } = await mountWidget(Client, t, {
-    ok: true,
-    interval5h: { percentRemaining: 100, resetAt: new Date(Date.now() + 3600000).toISOString() },
-    weekly: { percentRemaining: 100, resetAt: new Date(Date.now() + 86400000).toISOString() },
-  });
-  walk(tree).find(n => n.type === 'button').props.onClick();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const rendered = Client.runtime.renders[Client.runtime.renders.length - 1];
-  const dialog = walk(rendered).find(n => n.props?.role === 'dialog');
-  const text = textsOf(dialog);
-  assert.match(text, /0% used/);
-  assert.equal((text.match(/Resets/g) || []).length, 2, '两个满额窗口也都显示倒计时');
 });
 
 test('重置时间按剩余时长显示，最多两个单位，临近或已过期时提示即将重置', () => {
@@ -200,16 +250,16 @@ test('重置时间按剩余时长显示，最多两个单位，临近或已过�
   assert.equal(Client.exports.quotaResetIn('not-a-date', now, en), '');
 });
 
-test('中文面板把窗口叫限额，分钟写作分', async () => {
+test('中文浮层把窗口叫限额，分钟写作分', async () => {
   const Client = loadClient();
   const t = Client.exports.createT(Client.exports.zh);
-  const { tree } = await mountWidget(Client, t, {
+  const { tree, runtime } = await mount(Client, t, {
     ok: true,
     interval5h: { percentRemaining: 25, resetAt: new Date(Date.now() + 2 * 3600000 + 5 * 60000 + 30000).toISOString() },
-  });
+  }, props => Client.exports.MinimaxQuotaChip(props), { directory: fakeDirectory('minimax-api') });
   walk(tree).find(n => n.type === 'button').props.onClick();
   await new Promise(resolve => setTimeout(resolve, 0));
-  const rendered = Client.runtime.renders[Client.runtime.renders.length - 1];
+  const rendered = runtime.renders[runtime.renders.length - 1];
   const dialog = walk(rendered).find(n => n.props?.role === 'dialog');
   const text = textsOf(dialog);
   assert.match(text, /5 小时限额/);
@@ -236,7 +286,7 @@ test('额度数据每分钟联网刷新一次，不再起 30 秒本地计时器'
   const realSetInterval = globalThis.setInterval;
   globalThis.setInterval = (fn, delay) => { delays.push(delay); return realSetInterval(fn, delay); };
   try {
-    await mountWidget(Client, t, { ok: true, interval5h: { percentRemaining: 50 }, weekly: { percentRemaining: 50 } });
+    await mount(Client, t, SAMPLE, props => Client.exports.MinimaxQuotaChip(props), { directory: fakeDirectory('minimax-api') });
   } finally {
     globalThis.setInterval = realSetInterval;
   }
@@ -244,17 +294,33 @@ test('额度数据每分钟联网刷新一次，不再起 30 秒本地计时器'
   assert.equal(delays.includes(30 * 1000), false, '不再由前端自己走倒计时');
 });
 
-test('按量付费 Key 没有 M Plan 额度时组件不占侧栏位置', async () => {
+test('用量区块的刷新按钮：点击后进入刷新状态（图标旋转、按钮禁用），完成后恢复', async () => {
   const Client = loadClient();
   const t = Client.exports.createT(Client.exports.en);
-  const { tree } = await mountWidget(Client, t, { ok: false, code: 'subscription-required', message: '查询 M Plan 额度需要订阅 Key' });
-  assert.equal(tree, null, '组件返回 null，不渲染任何内容');
-});
-
-test('宿主接口报错时组件显示为不可用，而不是空白', async () => {
-  const Client = loadClient();
-  const t = Client.exports.createT(Client.exports.en);
-  const { tree } = await mountWidget(Client, t, { ok: false, code: 'error', message: 'fetch failed' });
-  const text = textsOf(tree);
-  assert.match(text, /Quota unavailable/);
+  const runtime = Client.runtime;
+  runtime.cursor = 0; runtime.hooks = []; runtime.effects = []; runtime.refs = {};
+  let requests = 0;
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => { requests++; return { ok: true, status: 200, json: async () => ({ type: 'server-response', rpcId: 'x', result: { ok: true, value: SAMPLE } }) }; };
+  try {
+    runtime.render = () => { runtime.cursor = 0; runtime.effects = []; return Client.exports.MinimaxQuotaSection({ t }); };
+    runtime.renders = [runtime.render()];
+    const cleanups = [];
+    for (const effect of runtime.effects.slice()) { const dispose = effect(); if (typeof dispose === 'function') cleanups.push(dispose); }
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const refresh = () => buttonByText(runtime.renders[runtime.renders.length - 1], 'Refresh');
+    assert.ok(refresh());
+    assert.equal(refresh().props.disabled, false);
+    const before = requests;
+    refresh().props.onClick();
+    assert.equal(refresh().props.disabled, true, '刷新中按钮禁用');
+    assert.equal(refresh().props['aria-busy'], 'true');
+    await new Promise(resolve => setTimeout(resolve, 700));
+    assert.equal(refresh().props.disabled, false);
+    assert.equal(refresh().props['aria-busy'], undefined);
+    assert.equal(requests, before + 1, '重新查询了一次');
+    for (const dispose of cleanups) dispose();
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
 });

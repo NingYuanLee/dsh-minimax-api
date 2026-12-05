@@ -1,6 +1,6 @@
 # dsh-minimax-api
 
-为 DeepSeek Harness 接入原生 MiniMax：既可以用订阅 Key（M Plan）也可以用按量付费 API Key 对话，还能通过官方 MiniMax API 使用生图、视频、语音与语音转文字工具，并在侧栏查看 M Plan 用量。
+为 DeepSeek Harness 接入原生 MiniMax：既可以用订阅 Key（M Plan）也可以用按量付费 API Key 对话，还能通过官方 MiniMax API 使用生图、视频、语音与语音转文字工具，并在模型选择器旁与设置页查看 M Plan 用量。
 
 [![CI](https://github.com/NingYuanLee/dsh-minimax-api/actions/workflows/ci.yml/badge.svg)](https://github.com/NingYuanLee/dsh-minimax-api/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/dsh-minimax-api.svg)](https://www.npmjs.com/package/dsh-minimax-api) [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE) [![Node >=22.19](https://img.shields.io/badge/node-%3E%3D22.19.0-339933.svg)](#兼容性与限制) [![dsh](https://img.shields.io/badge/dsh-%3E%3D0.2.1--rc.2%20%3C0.3.0--0%20%7C%7C%20%3E%3D0.2.2--0%20%3C0.3.0--0-6f42c1)](#兼容性与限制) [![topic: dsh-plugin](https://img.shields.io/badge/topic-dsh--plugin-6f42c1.svg)](https://github.com/topics/dsh-plugin) [![powered by dsh](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
 
@@ -8,40 +8,45 @@
 
 > **已发布到 npm。** `dsh plugin add dsh-minimax-api` 安装已发布的包；git clone 或本地目录同样可用 —— 见[安装](#安装)。
 
-一个插件，一条 MiniMax 连接。对话模型出现在模型选择器里；图片、视频、语音、音乐模型不进入选择器，而是通过工具调用。任何对话模型 —— MiniMax 或其他厂商 —— 都能调用这些工具。插件只访问 MiniMax 官方开放平台，把 API Key 存在 dsh 凭据服务里，生成的媒体保存在本地。侧栏底部的 MiniMax 行显示 5 小时窗口与周窗口的已用比例，`设置 → MiniMax API` 标签页可以集中修改连接、语言模型与媒体模型。它不是 OAuth 客户端，不签发凭据、也不发放额度，且不读取任何 MiniMax 命令行令牌。
+一个插件，一条 MiniMax 连接。对话模型出现在模型选择器里；图片、视频、语音、音乐模型不进入选择器，而是通过工具调用。任何对话模型 —— MiniMax 或其他厂商 —— 都能调用这些工具。插件只访问 MiniMax 官方开放平台，把 API Key 存在 dsh 凭据服务里，生成的媒体保存在本地。输入框里模型选择器旁的 MiniMax 用量胶囊显示 5 小时窗口与周窗口的已用比例，`设置 → MiniMax API` 标签页可以集中修改连接与文本模型，并列出全部多模态生成记录。它不是 OAuth 客户端，不签发凭据、也不发放额度，且不读取任何 MiniMax 命令行令牌。
 
 ## 能力概览
 
 | 方面 | 当前范围 |
 | --- | --- |
 | 对话提供方 | 注册原生 dsh LLM 提供方：路由 `minimax-api`，显示名 **MiniMax**。流式文本与工具调用走官方 pi-ai 适配器，可选 OpenAI 兼容或 Anthropic 兼容通道。 |
-| 模型清单 | `GET {root}/v1/models` 发现，与插件内置的模型常量合并，自动分类为 chat / image / video / speech / music / research / unknown。只有对话模型进入选择器。支持按模型覆盖。 |
+| 模型清单 | 对话模型：`GET {root}/v1/models` 发现，与插件内置常量合并。媒体模型：来自官方接口规格 —— 文档站的 `llms.txt` 索引与各媒体接口的 OpenAPI JSON，启动时拉取，缓存在插件数据目录下的 `specs/`，有效期 24 小时，`minimax_models(refresh=true)` 强制刷新；拉不到时退回插件内置的媒体清单，工具照常可用。只有对话模型进入选择器。支持按模型覆盖。 |
 | 接入方式 | 五种：按量付费（国际 / 国内）与 M Plan 订阅（国际 / 国内），以及自定义地址。切换预设会同时填好 API 地址与对话协议。 |
-| 设置页 | 接入方式、API 地址、API Key、密钥自检、超时、语言模型表（模型选择器的唯一来源），以及单独的图片、视频、语音模型分区。同一张表单也可从 `设置 → MiniMax API` 打开。文案跟随 dsh 语言（英文或中文）。 |
-| 侧栏用量 | 侧栏底部有 MiniMax 行，直接显示 5 小时窗口与周窗口的已用比例；点开面板可看已用/总量与重置倒计时。每分钟联网刷新一次。按量付费 Key 没有 M Plan 额度，该行会自动隐藏。 |
+| 设置页 | 设置只在 `设置 → MiniMax API` 页签里（插件详情页不放设置表单）：API Key、密钥自检、超时、文本模型表（模型选择器的唯一来源）与「多模态生成」区块。文案跟随 dsh 语言（英文或中文）。 |
+| 输入框用量 | 对话输入框里模型选择器左侧有一枚 MiniMax 用量胶囊，直接显示 5 小时窗口与周窗口的已用比例；点开是局部用量浮层，可看已用/总量与重置倒计时。只有会话用的是 MiniMax 模型时才出现这枚胶囊：换成别的厂商模型，胶囊消失且不会发起额度查询。`设置 → MiniMax API` 页签里另有一张用量卡片。两处都每分钟联网刷新一次。按量付费 Key 没有 M Plan 额度，胶囊会自动隐藏，设置页只说明一句。 |
 | 连接探测 | 打开「模型」页时在宿主侧用已保存的 Key 请求一次 `GET /v1/models`，只在插件标签后显示一个灰/绿/红圆点；悬停可看延迟或失败原因，Key 不会进入浏览器。 |
-| 媒体任务持久化 | 媒体任务按会话隔离，重启后仍在。下载先写 `.part` 临时文件再改名。下载失败可以只重试下载，不重新生成，不会重复计费。 |
+| 媒体任务持久化 | 媒体任务按会话隔离，重启后仍在。下载先写 `.part` 临时文件再改名。下载失败可以只重试下载，不重新生成，不会重复计费。上游地址有效期：图片 24 小时、v1 视频 1 小时、异步语音 9 小时；H3 视频任务记录可查询 7 天。 |
+| 生成记录 | 全部是本地记录（插件发起生成时落盘，不是官方接口查询），结果只保存在插件的媒体目录（任务结果的 `files` 字段）。设置页的「多模态生成」区块列出类型、状态、工作区、创建时间与操作（模型在详情里），可按类型、状态、工作区、创建时间筛选；列表按创建时间倒序并分页显示（每页 10 / 20 / 50 条）。「详情」弹窗显示任务 ID、工作区、提示词、参数、文件、地址失效时间、上游原始状态与原始下载地址，并提供「打开文件夹」「下载 / 重新下载」：有效期内可以多次重新下载，不会重新生成。失效记录（生成失败、提交中断，或结果已生成但地址过期且没下载）有「删除」按钮，「清理失效记录」一次清掉全部失效记录；已保存的记录在弹窗里二次确认后删除，也可以用「清理 N 天前的已保存记录」批量清理（先显示条数与占用空间，再点一次确认）。设置项「自动清理失效记录」默认关闭，开启后每天清一次 N 天前的失效记录。区块每 5 秒自动刷新，也可以手动刷新。任务创建时会记下工作区（会话的工作目录）、提示词与参数摘要。 |
 | 结果呈现 | 工具结果卡片、文件预览，以及 MP4 / MP3 / WAV 的侧栏播放器。卡片与播放器跟随 dsh 语言。 |
 
-插件注册两个组件：`minimax-api`（对话、模型清单、设置页）与 `dsh-minimax-media`（媒体工具），合计 13 个工具：
+插件注册两个组件：`minimax-api`（对话、模型清单、设置页）与 `dsh-minimax-media`（媒体工具），合计 15 个工具：
 
 | 工具 | 作用 |
 | --- | --- |
-| `minimax_models` | 刷新模型清单，按能力分组返回。可选 `verify_key` 用一次 `GET /v1/models` 校验地址与密钥。 |
+| `minimax_models` | 刷新模型清单，按能力分组返回：`models` 是对话模型（来自 `/v1/models`），`media` 是媒体模型（来自官方接口规格，标注来源与抓取时间）。`refresh=true` 强制重拉；可选 `verify_key` 用一次 `GET /v1/models` 校验地址与密钥。 |
 | `minimax_quota` | 查询 M Plan 额度余量与重置时间（5 小时窗口与周窗口）。只支持订阅 Key，按量付费 Key 会被拒绝。 |
-| `minimax_generate_image` | 文生图：`prompt`，可选 `model`、宽高比、`n`（1–9，默认 1）、`image-01-live` 的画风设置。 |
-| `minimax_edit_image` | 图生图：`prompt` 加一张参考图（`subject_reference`）。 |
-| `minimax_generate_video` | 文生视频。V2 模型（MiniMax-H3 系列）4–15 秒；V1 模型（Hailuo 系列）6 秒或 10 秒。 |
+| `minimax_generate_image` | 文生图。`model` 必填：H3-Image 系列走 `/v1/images/generations`（`size`，或宽高比加 `area`），image-01 系列走 `/v1/image_generation`（宽高比，或宽高成对）。 |
+| `minimax_edit_image` | 图生图。`model` 必填：H3-Image 系列走 `/v1/images/edits`（1–16 张参考图），image-01 系列走 `/v1/image_generation`（1–5 张人像主体参考）。 |
+| `minimax_generate_video` | 视频生成。`model` 必填：H3 系列走 `/v2/video_generation`（文生视频、首帧、尾帧，参考图片 ≤9 / 参考视频 ≤3 / 参考音频 ≤3，以及 `generate_audio` 音频开关），Hailuo 与 01 系列走 `/v1/video_generation`（6 秒或 10 秒）。 |
 | `minimax_list_voices` | 查询当前账号可用的 `voice_id`（`system` / `voice_cloning` / `voice_generation` / `all`）。 |
-| `minimax_speak` | 同步文字转语音：`text` 最多 10000 字，可选 `model`、`voice_id`、语速、音量、音高、情绪与格式。 |
+| `minimax_speak` | 同步文字转语音：`text` 最多 10000 字，`model`、`voice_id`、语速、音量、音高、情绪与格式。 |
 | `minimax_speak_long` | 异步长文本语音：`text` 最多 100000 字，返回任务 id，用 `minimax_media_status` 取回。 |
-| `minimax_transcribe` | 语音转文字：上传音频文件并返回转写文本。 |
+| `minimax_transcribe` | 语音转文字：上传音频文件并返回转写文本。只有一个模型（`asr-1.0`），可省略 `model`。 |
 | `minimax_generate_music` | 文本生成音乐。官方已退役 —— 见[音乐能力已退役](#音乐能力已退役)。 |
 | `minimax_media_list` | 列出当前会话创建过的媒体任务。 |
 | `minimax_media_status` | 查询任务状态并在结果就绪时下载保存：`task_id`。 |
 | `minimax_media_retry_download` | 重试下载失败的结果，不重新生成：`task_id`。 |
+| `minimax_docs` | 按页面路径或关键词读取 MiniMax 官方文档页原文，截断到 2 万字符。 |
+| `minimax_api_call` | 直接调用官方规格里的同步 JSON 接口（`operation` 写成「METHOD 路径」，`body` 按该接口的官方规格填写），请求体先按规格校验再发送。multipart、流式与异步接口不开放。 |
 
-不提供：实时语音对话（音频进 / 音频出）、语音克隆、声音设计、MiniMax 服务端联网搜索工具，以及实时任务看板。视频任务提交后在进程内轮询，但结果卡片是快照、不会自行刷新 —— 需要用 `minimax_media_status` 取回成片。模型分类基于规则，不构成保证。
+媒体工具**没有默认模型**：每次调用都要显式传 `model`，只有接口本身只有一个模型时（语音识别 `asr-1.0`）才可以省略。工具描述末尾会列出当前可用模型及每个模型的限制说明；省略 `model` 时工具报错并列出可用模型。请求体在发出前按官方规格校验（类型、枚举、取值范围、必填、未知字段），因此「某个变体支持哪些分辨率」这类模型级差异由上游判定，插件不再按模型在本地拦截。媒体工具对当前步骤可见时，插件还会注入一段系统提示：用户明确要求图片、视频、配音、朗读或转写时直接调用工具，从工具描述列出的模型里选，不确定时先调用 `minimax_models`，异步任务用 `minimax_media_status` 取回。
+
+不提供：实时语音对话（音频进 / 音频出）、语音克隆、声音设计（它们的响应带音频，不通过通用调用开放）、MiniMax 服务端联网搜索工具，以及图片理解接口。视频任务提交后在进程内轮询，但结果卡片是快照、不会自行刷新 —— 需要用 `minimax_media_status` 取回成片；完整的记录列表在设置页的「多模态生成」区块里。模型分类基于规则，不构成保证。
 
 ## 兼容性与限制
 
@@ -97,12 +102,12 @@ MiniMax 签发两类凭据，插件在协议层把它们同等对待：
 - 上游没有公开字段表。实测（订阅 Key）返回的结构是：窗口数据在 `model_remains[]` 里（每项一个模型），剩余比例由 `current_interval_remaining_percent` / `current_weekly_remaining_percent` 直接给出，计数在该格式下为 0。插件按这套实测结构解析；多个模型时取最紧的那个窗口。早期那种「计数在顶层、`current_*_usage_count` 是剩余」的形状仍作为回退支持。最终以 MiniMax 控制台用量页为准。
 - 额度按需读取，不做轮询也不缓存。
 
-**左侧边栏的用量**：侧栏底部会显示一条 MiniMax 用量——不用点开就能同时看到 5 小时与周限额的已用百分比，点开是两个限额的已用量、已用百分比与还有多久重置，组件每分钟联网刷新一次，也可以手动刷新。
+**模型选择器旁的用量**：对话输入框里、模型选择器左侧有一枚 MiniMax 用量胶囊——只有会话选中 MiniMax 模型时才出现，换成别的厂商模型就消失、也不会发起额度查询；不用点开就能同时看到 5 小时与周限额的已用百分比，点开是局部的用量浮层，写着两个限额的已用量、已用百分比与还有多久重置。`设置 → MiniMax API` 页签里另有一张用量卡片，写着同样的数字。两处都每分钟联网刷新一次，也可以手动刷新。
 
-**设置弹窗里的 MiniMax 页签**：`设置 → MiniMax API` 打开同一份连接、语言模型与媒体配置（与插件详情页共用）；模型行保持单行表格、列宽不够时横向滚动；删除按钮是图标，不占文字宽度。
+**设置弹窗里的 MiniMax 页签**：`设置 → MiniMax API` 打开连接、文本模型与生成记录视图；模型行保持单行表格、列宽不够时横向滚动；删除按钮是图标，不占文字宽度。插件详情页只保留各组件的能力说明。
 
 - 查询需要 API Key，而密钥只存在 dsh 凭据库里、值不过网，所以查询在宿主进程里执行，网页端只调宿主的 `/api/minimaxQuota/quota`。
-- 按量付费 Key 本来就没有 M Plan 额度，这种情况下这条用量不显示，而不是报错占位。
+- 按量付费 Key 本来就没有 M Plan 额度，这种情况下胶囊不显示，设置页的卡片只说明一句，而不是报错占位。
 
 ## 安装
 
@@ -148,7 +153,7 @@ git 安装的更新方式是先移除再添加新提交；本地目录安装用 
 dsh plugin --profile minimax-test remove dsh-minimax-api
 ```
 
-卸载会把插件的各层从 profile 中移除：提供方、13 个工具和设置页都会消失。但**已生成的媒体与任务记录不会被删除，凭据也不会被删除**。要清掉文件请自行删除数据目录：
+卸载会把插件的各层从 profile 中移除：提供方、15 个工具和设置页都会消失。但**已生成的媒体与任务记录不会被删除，凭据也不会被删除**。要清掉文件请自行删除数据目录：
 
 ```powershell
 Remove-Item -Recurse -Force "$env:DSH_HOME\plugins\dsh-minimax-api"
@@ -172,10 +177,6 @@ Remove-Item -Recurse -Force "$env:DSH_HOME\plugins\dsh-minimax-api"
       verify: true
       timeoutMs: 60000
     media:
-      imageModel: image-01
-      videoModel: MiniMax-H3
-      speechModel: speech-2.8-hd
-      musicModel: ''
       dataDir: ''
 ```
 
@@ -188,12 +189,11 @@ Remove-Item -Recurse -Force "$env:DSH_HOME\plugins\dsh-minimax-api"
 | `connection.api` | `anthropic-messages` | 对话协议：`openai-completions`、`openai-responses` 或 `anthropic-messages`。 |
 | `connection.verify` | `true` | 保存设置时用已保存的密钥校验一次 `GET {root}/v1/models`。 |
 | `connection.timeoutMs` | `60000` | 单次请求超时（毫秒，1000–600000）。 |
-| `media.imageModel` | 空 | 调用未指定 `model` 时使用的图片模型。 |
-| `media.videoModel` | 空 | 调用未指定 `model` 时使用的视频模型。 |
-| `media.speechModel` | 空 | 调用未指定 `model` 时使用的语音合成模型。 |
-| `media.musicModel` | 空 | 调用未指定 `model` 时使用的音乐模型。官方已退役，只有存量付费账号可调用。 |
-| `media.dataDir` | 空 | 媒体输出目录；留空表示 `$DSH_HOME/plugins/dsh-minimax-api`。 |
+| `media.dataDir` | 空 | 媒体输出目录；留空表示 `$DSH_HOME/plugins/dsh-minimax-api`。拉取到的接口规格缓存在该目录下的 `specs/`。 |
+| `media.autoCleanInvalidDays` | `0` | 自动清理 N 天前创建的失效记录（生成失败、提交中断、任务过期）；`0` 表示关闭。提交中断可能对应已计费的任务，所以默认关闭。 |
 | `modelOverrides` | `[]` | 设置页写入的按模型覆盖项：类别、显示名、图片支持、上下文长度、最大输出、思考等级。下次刷新时生效。 |
+
+媒体工具没有模型配置项：`media.imageModel`、`media.videoModel`、`media.speechModel`、`media.musicModel` 已从配置 schema 与设置页删除，profile 里残留的这些键会被忽略。每次媒体调用都要自己指定 `model`。
 
 `connection`、`media` 与 `modelOverrides` 是 volatile 配置段：保存后 dsh 会重新加载插件层并重新发现模型清单。
 
@@ -226,30 +226,41 @@ MiniMax 的文本参数映射到 dsh 本来的控制点；它们按请求生效�
 
 两条通道的差异需要知道：`MiniMax-M3` 在 OpenAI 兼容通道默认自适应思考，在 Anthropic 兼容通道默认不思考；`MiniMax-M3.1-Flash` 在两条通道都拒绝 `thinking: disabled`。插件因此从不下发「关闭思考」的请求。
 
-模型清单由 `GET {root}/v1/models` 与插件内置常量合并得到，因此即使发现接口只返回对话模型，媒体模型也仍然在列。
+对话模型清单由 `GET {root}/v1/models` 与插件内置常量合并得到。媒体模型清单是另一条来源：来自官方接口规格，因此会随上游变化，而不是写死在插件里。
 
 ### 媒体模型
 
-| 能力 | 模型 |
-| --- | --- |
-| 图片 | `image-01`（文生图与图生图）、`image-01-live`（同样支持文生图与图生图，另有画风设置） |
-| 视频（v2 接口） | `MiniMax-H3`（768P / 2K，4–15 秒）、`MiniMax-H3-Highspeed`（480P / 768P，4–15 秒）、`MiniMax-H3-Lite`（480P / 768P，4–15 秒，不支持 `adaptive` 画幅）、`MiniMax-H3-Max`（480P / 768P，5–15 秒） |
-| 视频（v1 接口） | `MiniMax-Hailuo-2.3`、`MiniMax-Hailuo-2.3-Fast`（仅图生视频）、`MiniMax-Hailuo-02` —— 6 秒或 10 秒，512P / 720P / 768P / 1080P |
-| 语音合成 | `speech-2.8-hd`、`speech-2.8-turbo`、`speech-2.6-hd`、`speech-2.6-turbo`、`speech-02-hd`、`speech-02-turbo` |
-| 语音转文字 | `asr-1.0` |
-| 音乐 | `music-3.0`、`music-2.6`、`music-cover` —— 已退役，见下 |
+| 能力 | 接口 | 官方规格列出的模型 |
+| --- | --- | --- |
+| 图片，文生图 | `POST /v1/images/generations`（H3-Image）· `POST /v1/image_generation`（image-01） | `MiniMax-H3-Image`、`MiniMax-H3-Image-Highspeed`、`image-01`、`image-01-live` |
+| 图片，按参考图编辑 | `POST /v1/images/edits`（H3-Image，1–16 张参考图）· `POST /v1/image_generation`（image-01，1–5 张人像主体参考） | 同上 |
+| 视频，v2 接口 | `POST /v2/video_generation` | `MiniMax-H3`、`MiniMax-H3-Highspeed`、`MiniMax-H3-Lite`、`MiniMax-H3-Max` |
+| 视频，v1 接口 | `POST /v1/video_generation` | `MiniMax-Hailuo-2.3`、`MiniMax-Hailuo-2.3-Fast`、`MiniMax-Hailuo-02`、`I2V-01-Director`、`I2V-01-live`、`I2V-01`、`S2V-01`、`T2V-01-Director`、`T2V-01` |
+| 语音合成 | `POST /v1/t2a_v2`（同步）· `POST /v1/t2a_async_v2`（异步） | `speech-2.8-hd`、`speech-2.8-turbo`、`speech-2.6-hd`、`speech-2.6-turbo`、`speech-02-hd`、`speech-02-turbo`、`speech-01-hd`、`speech-01-turbo` |
+| 语音转文字 | `POST /v1/speech_to_text` | `asr-1.0` |
+| 音乐 | `POST /v1/music_generation` | `music-3.0`、`music-2.6`、`music-cover` —— 已退役，见下 |
 
-设置页的每个媒体模型卡片都会在下拉下方显示当前所选模型的一行简介，下拉选项里也直接带同样的简介。生图支持的宽高比为 `1:1`、`16:9`、`4:3`、`3:2`、`2:3`、`3:4`、`9:16`、`21:9`（`21:9` 仅 `image-01` 支持），`prompt` 不超过 1500 字，`n` 取值 1–9。`image-01` 还支持显式的 `width`/`height`（512–2048 像素、8 的倍数，必须成对）；同时给出时插件以显式宽高为准、不再下发宽高比（官方规则是两者同给时以宽高比为准、会忽略宽高）。`image-01-live` 额外支持 `style`（`style_type` 取 漫画 / 元气 / 中世纪 / 水彩，`style_weight` 取值 (0, 1]）。图生图通过 `subject_reference` 传参考图（人物主体参考：公网 URL 或 `data:image/jpeg;base64,…` Data URL，JPG/JPEG/PNG 且小于 10MB）。
+这份清单在启动时从官方规格拉取并缓存 24 小时，因此会跟随上游变化，而不是写死的表格；当前可用模型以各工具描述末尾的模型备注与 `minimax_models` 为准。没有默认模型，设置页也没有模型选择器：每次媒体调用都要指定 `model`，省略时工具报错并列出可用模型。只有接口本身只有一个模型时（语音识别 `asr-1.0`）才可以省略。
+
+请求体在发出前按官方规格校验 —— 类型、枚举、取值范围、必填与未知字段 —— 因此某个模型接受什么由规格与上游决定。插件不再按模型在本地拦截：某个变体不支持的分辨率、不接受画风的模型、超出范围的宽高比，都由上游拒绝而不是本地拒绝。仍然保留的本地规则：
+
+- 提示词不能为空，并执行接口级的长度上限；
+- `width` 与 `height` 必须成对；给了宽高就不下发宽高比；
+- 文生视频必须给具体画幅；
+- 带首帧或尾帧时画幅固定为 `adaptive`；
+- 尾帧必须与首帧成对。
+
+H3-Image 系列的文生图用 `size`（宽x高）或 `aspect_ratio` 加 `area` 控制尺寸，单次 1–10 张；图片编辑支持 1–16 张参考图。image-01 系列走旧接口，用宽高比或显式的 `width`/`height` 成对参数，参考图通过 `subject_reference` 传；`image-01-live` 另有画风设置。各模型的限制 —— 单次能出几张、枚举取值与范围 —— 以工具描述里的模型备注和官方规格为准。
 
 视频生成是三步异步流程：创建任务、查询任务、下载文件。插件会保留任务 id，因此 `minimax_media_status` 能在不重复提交的前提下取回成片。
 
 ### 音乐能力已退役
 
-MiniMax 已退役音乐模型，并且自 **2026-08-20** 起音乐 API 不再向新用户开放 —— 只有存量付费账号仍可调用。`minimax_generate_music` 工具与 `media.musicModel` 配置项为这些账号保留，但新账号会在服务端收到错误。请把音乐当作遗留能力，而不是可依赖的能力。
+MiniMax 已退役音乐模型，并且自 **2026-08-20** 起音乐 API 不再向新用户开放 —— 只有存量付费账号仍可调用。`minimax_generate_music` 工具为这些账号保留，和其他媒体工具一样需要显式指定 `model`；新账号会在服务端收到错误。请把音乐当作遗留能力，而不是可依赖的能力。
 
 ## 权限与隐私
 
-- **网络：** 只访问你配置的 MiniMax 端点。发现调用 `GET {root}/v1/models`，对话走所选通道，媒体工具调用同一主机下的生图、视频、语音、语音转文字与音乐接口。没有遥测、没有分析统计、没有第三方服务。
+- **网络：** 访问你配置的 MiniMax 端点，以及 MiniMax 官方文档站。发现调用 `GET {root}/v1/models`，对话走所选通道，媒体工具调用同一主机下的生图、视频、语音、语音转文字与音乐接口。媒体模型清单从文档站读取（`llms.txt` 与各媒体接口的 OpenAPI JSON），`minimax_docs` 也从同一站点读取文档页。没有遥测、没有分析统计、没有第三方服务。
 - **凭据：** Key 存在 dsh 凭据服务中，引用名 `MINIMAX_API_KEY`；不会写进 YAML、日志、任务记录或仓库。媒体下载请求发往 MiniMax 自家的文件域名，不携带额外凭据。
 - **文件：** 生成的媒体写入 `$DSH_HOME/plugins/dsh-minimax-api`（或 `media.dataDir`）。任务记录里可能含有时效性的上游地址，请按私密信息对待。
 - **数据出境：** 你在提示词里写的提示词、附带的参考图、用于转写的音频、要合成的文本，都会原样发给 MiniMax 处理。插件不做过滤、脱敏或二次托管。
@@ -260,9 +271,10 @@ MiniMax 已退役音乐模型，并且自 **2026-08-20** 起音乐 API 不再向
 ## 使用
 
 - **对话：** 在模型选择器里选择 **MiniMax**。只有对话模型在列；设置页的模型表就是选择器看到的内容，删一行并保存即可隐藏该模型。
-- **图片：** 一次调用即生成并保存；用绝对本地路径内联展示 —— `![alt](<D:/path/result-1.png>)`。dsh Web 通过 `/api/file` 提供该文件，单文件上限 20 MiB。
-- **视频：** 提交任务后，用返回的 `task_id` 反复调用 `minimax_media_status`，直到结果保存完成或任务失败；状态卡片不会自行刷新。提交状态未知的任务不要重复提交，否则会重复计费。
-- **语音：** `minimax_speak` 处理 1 万字符以内的文本并写出音频文件；`minimax_speak_long` 提交异步长文本任务并返回任务 id，用 `minimax_media_status` 取回；`minimax_list_voices` 返回可传给两者的 `voice_id`。`minimax_transcribe` 上传本地音频并返回转写文本。
+- **图片：** 调用时指定 `model`；一次调用即生成并保存；用绝对本地路径内联展示 —— `![alt](<D:/path/result-1.png>)`。dsh Web 通过 `/api/file` 提供该文件，单文件上限 20 MiB。
+- **视频：** 指定 `model` 并提交任务后，用返回的 `task_id` 反复调用 `minimax_media_status`，直到结果保存完成或任务失败；状态卡片不会自行刷新。提交状态未知的任务不要重复提交，否则会重复计费。
+- **语音：** `minimax_speak` 处理 1 万字符以内的文本并写出音频文件；`minimax_speak_long` 提交异步长文本任务并返回任务 id，用 `minimax_media_status` 取回；两者都要显式指定 `model`，`minimax_list_voices` 返回可传给它们的 `voice_id`。`minimax_transcribe` 上传本地音频并返回转写文本。
+- **生成记录：** `设置 → MiniMax API` 的「多模态生成」区块列出全部本地生成记录，可按类型、状态、创建时间、工作区筛选；「详情」弹窗里有完整信息、「打开文件夹」与「下载 / 重新下载」（有效期内可多次下载，不会重新生成），「删除」移除失效记录，「清理失效记录」一次清掉全部失效记录。
 - **展示：** 视频与音频出现在工具结果卡片播放器里。不要用 Markdown 图片语法内联它们 —— 聊天不会渲染，只会显示裂图。
 
 ## 故障排查

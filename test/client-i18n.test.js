@@ -7,16 +7,39 @@ import { createRequire } from 'node:module';
 function loadClient() {
   const code = readFileSync(new URL('../lib/client.js', import.meta.url), 'utf8');
   const runtime = { renders: [], render: null, hooks: [], effects: [], cursor: 0 };
+  // hook 按「组件名 + 本轮第几次出现 + 槽位」记，不按整棵树的全局位置：
+  // 表格行数变化时，后面的组件不会拿到别人的状态。
+  let cursorValue = 0;
+  let currentComponent = 'root';
+  const occurrences = new Map();
+  // 槽位按组件各自计数：别的组件增删 hook 不会让本组件的 state 串位。
+  const slots = new Map();
+  const nextSlot = () => { const slot = slots.get(currentComponent) || 0; slots.set(currentComponent, slot + 1); return slot; };
+  Object.defineProperty(runtime, 'cursor', {
+    get: () => cursorValue,
+    set: value => { if (value === 0) { occurrences.clear(); slots.clear(); } cursorValue = value; },
+  });
   const React = {
-    createElement: (type, props, ...children) => (typeof type === 'function'
-      ? type({ ...(props || {}), children })
-      : { type, props: { ...(props || {}) }, children }),
+    createElement: (type, props, ...children) => {
+      if (typeof type !== 'function') return { type, props: { ...(props || {}) }, children };
+      const name = type.name || 'anonymous';
+      const count = (occurrences.get(name) || 0) + 1;
+      occurrences.set(name, count);
+      const previous = currentComponent;
+      currentComponent = name + '#' + count;
+      try { return type({ ...(props || {}), children }); } finally { currentComponent = previous; }
+    },
     useEffect: fn => { runtime.effects.push(fn); },
-    useRef: initial => { runtime.refs = runtime.refs || {}; const slot = runtime.cursor++; const key = 'r' + slot; runtime.refs[key] = runtime.refs[key] || { current: initial }; return runtime.refs[key]; },
+    useRef: initial => {
+      const key = currentComponent + ':r' + nextSlot();
+      runtime.refs = runtime.refs || {};
+      runtime.refs[key] = runtime.refs[key] || { current: initial };
+      return runtime.refs[key];
+    },
     useState: initial => {
-      const slot = runtime.cursor++;
-      if (runtime.hooks[slot] === undefined) runtime.hooks[slot] = { value: typeof initial === 'function' ? initial() : initial };
-      const entry = runtime.hooks[slot];
+      const key = currentComponent + ':s' + nextSlot();
+      if (runtime.hooks[key] === undefined) runtime.hooks[key] = { value: typeof initial === 'function' ? initial() : initial };
+      const entry = runtime.hooks[key];
       const set = next => {
         entry.value = typeof next === 'function' ? next(entry.value) : next;
         runtime.cursor = 0;
@@ -106,37 +129,33 @@ test('英文界面渲染关键标签（设置页）', () => {
   const tree = current();
   const text = textsOf(tree);
   assert.match(text, /Connection/);
-  assert.match(text, /Access mode/);
-  assert.match(text, /API address/);
   assert.match(text, /API key/);
   assert.match(text, /Get models/);
   assert.match(text, /Save address and key/);
-  assert.match(text, /Language models/);
-  assert.match(text, /Image model/);
-  assert.match(text, /Speech model/);
+  assert.match(text, /Text models/);
+  assert.doesNotMatch(text, /Image model/, '设置页不再有媒体模型选择器');
+  assert.doesNotMatch(text, /Speech model/, '设置页不再有媒体模型选择器');
+  assert.doesNotMatch(text, /Video model/, '设置页不再有媒体模型选择器');
   assert.doesNotMatch(text, /minimax_edit_image/);
-  assert.equal(byLabel(tree, 'API address').props.value, 'https://api.minimax.io/v1');
+  assert.doesNotMatch(text, /Access mode/, '接入方式不再可配置');
+  assert.doesNotMatch(text, /API address/, '地址不再可配置');
+  assert.doesNotMatch(text, /API protocol/, '协议不再可配置');
   assert.equal(byLabel(tree, 'API key').props.type, 'password');
   assert.equal(hasCjk(text), false, '英文界面不应残留中文：' + text);
-  // 语言模型表格始终渲染：表头与操作按钮也走英文。
+  // 文本模型表格始终渲染：表头与操作按钮也走英文。
   const chat = textsOf(current());
   assert.match(chat, /Model ID/);
   assert.match(chat, /Display name/);
   assert.match(chat, /Reasoning effort/);
-  assert.match(chat, /Save language models/);
+  assert.match(chat, /Save text models/);
   assert.ok(byLabel(current(), 'Delete row 1'), '删除按钮的 aria-label 也是英文');
   assert.ok(byLabel(current(), 'Context 0'));
   assert.ok(byLabel(current(), 'Max output 0'));
+  assert.equal(byLabel(current(), 'Image model'), undefined);
+  assert.equal(byLabel(current(), 'Video model'), undefined);
+  assert.equal(byLabel(current(), 'Speech model'), undefined);
+  assert.equal(byLabel(current(), 'Music generation'), undefined, '退役的音乐模型不出现在设置页');
   assert.equal(hasCjk(chat), false);
-  // 媒体模型卡片始终渲染：字段名是英文，且仍是原来的 aria-label 语义。
-  const media = current();
-  assert.match(textsOf(media), /Image model/);
-  assert.match(textsOf(media), /Speech model/);
-  assert.match(textsOf(media), /Video model/);
-  assert.ok(byLabel(media, 'Image model'));
-  assert.ok(byLabel(media, 'Video model'));
-  assert.equal(byLabel(media, 'Music generation'), undefined, '退役的音乐模型不再出现在媒体设置里');
-  assert.equal(hasCjk(textsOf(media)), false);
 });
 
 test('中文回退界面保持原有文案（旧宿主/不传 t）', () => {
@@ -144,41 +163,38 @@ test('中文回退界面保持原有文案（旧宿主/不传 t）', () => {
   const current = mountSettings(Client, undefined);
   const text = textsOf(current());
   assert.match(text, /连接/);
-  assert.match(text, /接入方式/);
-  assert.match(text, /API 地址/);
+  assert.match(text, /API Key/);
   assert.match(text, /获取模型/);
   assert.match(text, /保存地址和密钥/);
-  assert.match(text, /语言模型/);
-  assert.match(text, /图片模型/);
+  assert.match(text, /文本模型/);
+  assert.doesNotMatch(text, /图片模型/, '设置页不再有媒体模型选择器');
   assert.doesNotMatch(text, /minimax_edit_image/);
-  assert.match(textsOf(current()), /保存语言模型/);
-    assert.match(textsOf(current()), /图片模型/);
-  assert.match(textsOf(current()), /视频模型/);
+  assert.doesNotMatch(text, /接入方式/, '接入方式不再可配置');
+  assert.doesNotMatch(text, /API 地址/, '地址不再可配置');
+  assert.match(textsOf(current()), /保存文本模型/);
+    assert.doesNotMatch(textsOf(current()), /图片模型/);
+  assert.doesNotMatch(textsOf(current()), /视频模型/);
+  assert.doesNotMatch(textsOf(current()), /语音模型/);
+  assert.doesNotMatch(textsOf(current()), /保存媒体模型/);
   assert.doesNotMatch(textsOf(current()), /生成音乐/);
 });
 
-test('接入方式下拉列出五个选项，默认国内 M Plan（Anthropic 兼容）', () => {
+test('接入地址与协议固定在插件内，设置页不再提供这些控件', () => {
   const Client = loadClient();
   const current = mountSettings(Client, undefined, { connection: {}, media: {}, modelOverrides: [] });
-  const select = byLabel(current(), '接入方式');
-  assert.equal(select.props.value, 'coding-cn');
-  const options = walk(select).filter(n => n.type === 'option').map(n => n.props.value);
-  assert.deepEqual(options, ['payg-global', 'payg-cn', 'coding-global', 'coding-cn', 'custom']);
-  assert.match(textsOf(current()), /订阅 M Plan（国内）/);
-  assert.equal(byLabel(current(), 'API 协议').props.value, 'anthropic-messages', '默认协议是官方推荐的 Anthropic 兼容');
-  assert.equal(byLabel(current(), 'API 地址').props.value, 'https://api.minimaxi.com/anthropic');
+  assert.equal(byLabel(current(), '接入方式'), undefined, '不再有接入方式下拉');
+  assert.equal(byLabel(current(), 'API 协议'), undefined, '不再有协议下拉');
+  assert.equal(byLabel(current(), 'API 地址'), undefined, '不再有地址输入框');
+  assert.match(textsOf(current()), /api\.minimaxi\.com\/v1/, '设置页说明固定通道');
 });
 
-test('选接入方式会同时填入地址和协议；选自定义不清空已填的值', () => {
+test('只读提供商页显示插件内置的固定地址', () => {
   const Client = loadClient();
-  const current = mountSettings(Client);
-  byLabel(current(), '接入方式').props.onChange({ target: { value: 'coding-cn' } });
-  assert.equal(byLabel(current(), 'API 地址').props.value, 'https://api.minimaxi.com/anthropic');
-  assert.equal(byLabel(current(), 'API 协议').props.value, 'anthropic-messages');
-  byLabel(current(), '接入方式').props.onChange({ target: { value: 'custom' } });
-  assert.equal(byLabel(current(), 'API 地址').props.value, 'https://api.minimaxi.com/anthropic', '选自定义不清空地址');
-  assert.equal(byLabel(current(), 'API 协议').props.value, 'anthropic-messages', '选自定义不清空协议');
-  assert.equal(byLabel(current(), '接入方式').props.value, 'custom');
+  const enT = english(Client);
+  const view = Client.exports.MinimaxProviderNotice({ view: 'detail', form: { state: { value: { connection: {} } } }, t: enT });
+  const text = textsOf(view);
+  assert.match(text, /minimax-api/);
+  assert.match(text, /api\.minimaxi\.com\/v1/, '地址来自插件内置常量，不随配置变化');
 });
 
 test('en / zh 渲染工具卡片与媒体播放器', () => {
@@ -243,7 +259,7 @@ test('只读提供商页与摘要都有英文，provider id 是 minimax-api', ()
   assert.equal(hasCjk(detail), false);
   assert.match(textsOf(Client.exports.MinimaxProviderNotice({ view: 'summary', t: enT })), /MiniMax provider \(read-only\)/);
   assert.match(textsOf(Client.exports.MinimaxProviderNotice({ view: 'summary' })), /MiniMax 提供商（只读）/);
-  assert.match(detail, /https:\/\/gateway\.example\/v1/, '地址原样显示，不翻译');
+  assert.match(detail, /https:\/\/api\.minimaxi\.com\/v1/, '地址来自插件内置常量，不随配置变化');
 });
 
 test('apply 注册字典并把 locale 传给每个槽位，documentPreview 标题用绑定翻译', () => {
@@ -255,6 +271,7 @@ test('apply 注册字典并把 locale 传给每个槽位，documentPreview 标�
   let previewOptions;
   const ctx = {
     slots: { inject: (name, fn) => { fn(); return () => {}; }, register: (options, component) => { registered.push({ options, component }); return () => {}; } },
+    inject: (deps, cb) => cb({ slots: ctx.slots, modelDirectories: { directoryFor: () => ({ store: { getSnapshot: () => ({ current: null }), subscribe: () => () => {} } }) } }),
     documentPreviews: { register: options => { previewOptions = options; return () => {}; } },
     remote: { marker: true },
     effect: fn => fn(),
@@ -272,14 +289,15 @@ test('apply 注册字典并把 locale 传给每个槽位，documentPreview 标�
   assert.deepEqual(Object.keys(dictionaries[0].dicts.en).sort(), Object.keys(Client.exports.en).sort());
   assert.ok(Client.exports.inject.includes('locale'), 'inject 声明 locale 服务');
 
-  assert.equal(registered.length, 20, '设置弹窗页签 + 插件配置 + 两个组件能力页 + 十三个工具卡片 + 媒体侧栏 + 余额组件 + 模型页插件标签');
+  assert.equal(registered.length, 19, '设置弹窗页签 + 两个组件能力页 + 十三个工具卡片 + 媒体侧栏 + 输入框用量组件 + 模型页插件标签');
   for (const { options } of registered) assert.equal(options.locale, 'minimaxApi', options.name + ' 声明 locale');
-  assert.ok(registered.some(entry => entry.options.name === 'plugins.bundle.config'));
-  // 侧栏底部是 list 槽位：契约要求 id，用 key 会注册失败并让整个客户端条目卡在 loading。
-  const footer = registered.find(entry => entry.options.name === 'sidebar.footer.action');
-  assert.ok(footer, '注册了侧栏余额组件');
-  assert.equal(footer.options.id, 'dsh-minimax-api/quota', 'list 槽位按契约用 id 注册');
-  assert.equal('key' in footer.options, false, 'list 槽位不接受 key');
+  assert.equal(registered.some(entry => entry.options.name === 'plugins.bundle.config'), false, '插件详情页不放设置表单');
+  assert.equal(registered.some(entry => entry.options.name === 'sidebar.footer.action'), false, '左侧边栏不再挂用量组件');
+  // 输入框工具行是 list 槽位：契约要求 id，用 key 会注册失败并让整个客户端条目卡在 loading。
+  const chip = registered.find(entry => entry.options.name === 'conversation.input.right');
+  assert.ok(chip, '注册了输入框里的用量组件');
+  assert.equal(chip.options.id, 'dsh-minimax-api/quota', 'list 槽位按契约用 id 注册');
+  assert.equal('key' in chip.options, false, 'list 槽位不接受 key');
   // 设置弹窗页签同样是 list 槽位：id、order 与可本地化的 label 都是契约要求。
   const section = registered.find(entry => entry.options.name === 'settings.section');
   assert.ok(section, '注册了设置弹窗的 MiniMax 页签');
@@ -291,7 +309,7 @@ test('apply 注册字典并把 locale 传给每个槽位，documentPreview 标�
   assert.equal(providerCard.options.key, 'minimax-api', '按 settingsNs 分发 MiniMax 行');
   // 其余槽位是 keyed 槽位，仍用 key。
   for (const entry of registered) {
-    if (entry.options.name === 'sidebar.footer.action' || entry.options.name === 'settings.section') continue;
+    if (entry.options.name === 'conversation.input.right' || entry.options.name === 'settings.section') continue;
     assert.equal('id' in entry.options, false, entry.options.name + ' 是 keyed 槽位');
   }
   assert.equal(previewOptions.title(), 'MiniMax media player');
@@ -303,12 +321,13 @@ test('旧宿主没有 ctx.locale 时 apply 不崩，槽位不带 locale 且标�
   let previewOptions;
   const ctx = {
     slots: { inject: (name, fn) => { fn(); return () => {}; }, register: (options, component) => { registered.push(options); return () => {}; } },
+    inject: (deps, cb) => cb({ slots: ctx.slots, modelDirectories: { directoryFor: () => ({ store: { getSnapshot: () => ({ current: null }), subscribe: () => () => {} } }) } }),
     documentPreviews: { register: options => { previewOptions = options; return () => {}; } },
     remote: {},
     effect: fn => fn(),
   };
   assert.doesNotThrow(() => Client.exports.apply(ctx));
-  assert.equal(registered.length, 20);
+  assert.equal(registered.length, 19);
   for (const options of registered) assert.equal('locale' in options, false, '旧宿主不传 locale');
   assert.equal(previewOptions.title(), 'MiniMax 媒体播放');
 });

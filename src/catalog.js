@@ -46,17 +46,15 @@ export const MEDIA_MODELS = [
 
 const MEDIA_BY_ID = new Map(MEDIA_MODELS.map(row => [row.id, row]));
 
-// 接入方式预设：订阅 Key（M Plan）与按量付费 Key 用同一套协议，差别只在地址、模型档位与计费。
-export const PLAN_PRESETS = {
-  'payg-global': { baseURL: 'https://api.minimax.io/v1', api: 'openai-completions' },
-  'payg-cn': { baseURL: 'https://api.minimaxi.com/v1', api: 'openai-completions' },
-  'coding-global': { baseURL: 'https://api.minimax.io/anthropic', api: 'anthropic-messages' },
-  'coding-cn': { baseURL: 'https://api.minimaxi.com/anthropic', api: 'anthropic-messages' },
-  custom: { baseURL: '', api: 'openai-completions' },
-};
-
-// 默认接入方式：国内 M Plan + Anthropic 兼容（官方推荐通道）。
-export const DEFAULT_PLAN = 'coding-cn';
+// 接入地址与协议固定在插件代码里，不再作为可配置项：
+// 官方推荐通道是 Anthropic 兼容的 /anthropic 路径，但它的 SSE 事件流会偶发
+// 在 tool_use 块的 input_json_delta 序列中途结束、缺少 content_block_stop，
+// 客户端拿到的是缺收尾括号的半截 JSON，DSH 只能报 MALFORMED_RESPONSE。
+// OpenAI 兼容的 /v1 通道由 MiniMax 自己实现，事件序列完整，且同一把 M Plan
+// Key 在该通道同样可用（实测 /v1/chat/completions 返回 finish_reason=tool_calls），
+// 因此固定走 OpenAI 兼容通道。
+export const FIXED_BASE_URL = 'https://api.minimaxi.com/v1';
+export const FIXED_API = 'openai-completions';
 
 export function defaultReasoningEfforts(id) {
   const found = CHAT_MODELS.find(model => model.id === id);

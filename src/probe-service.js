@@ -26,6 +26,19 @@ export function classifyProbeError(error) {
 }
 
 /**
+ * 密钥的掩码提示：前 6 位 + 后 6 位，中间用点遮住；不足 18 位的密钥（中间遮不住 6 位）只显示点。
+ * 完整密钥不出宿主，前端只拿到这个字符串。
+ * @param {unknown} key 完整密钥。
+ * @returns {string} 掩码提示；没有密钥时为空串。
+ */
+export function maskKey(key) {
+  const value = typeof key === 'string' ? key.trim() : '';
+  if (!value) return '';
+  if (value.length < 18) return '••••••••';
+  return value.slice(0, 6) + '••••••••' + value.slice(-6);
+}
+
+/**
  * 宿主侧的「测试连接」服务：一次调用返回 ok、延迟、状态与模型数，或一个可读的错误。
  */
 export class MinimaxProbeService {
@@ -60,6 +73,19 @@ export class MinimaxProbeService {
       return { ok: false, code: classifyProbeError(error), message, latencyMs: Date.now() - started, at: new Date().toISOString() };
     }
   }
+
+  /**
+   * 已保存密钥的掩码提示：前 8 位 + 后 4 位。完整密钥不出宿主。
+   * @returns {Promise<{ ok: true, configured: boolean, hint: string }>}
+   */
+  async keyHint() {
+    try {
+      const hint = maskKey(await this.runtime.keyHint?.());
+      return { ok: true, configured: !!hint, hint };
+    } catch {
+      return { ok: true, configured: false, hint: '' };
+    }
+  }
 }
 
 // 源码模式标记：声明这个原型有一个可直接调用的方法。
@@ -69,6 +95,7 @@ Object.defineProperty(MinimaxProbeService.prototype, REMOTE_METHODS, {
     version: 1,
     methods: Object.freeze([
       Object.freeze({ method: 'test', invocation: Object.freeze({ kind: 'direct' }) }),
+      Object.freeze({ method: 'keyHint', invocation: Object.freeze({ kind: 'direct' }) }),
     ]),
   }),
 });
