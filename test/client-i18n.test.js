@@ -131,7 +131,7 @@ test('英文界面渲染关键标签（设置页）', () => {
   assert.match(text, /Connection/);
   assert.match(text, /API key/);
   assert.match(text, /Get models/);
-  assert.match(text, /Save address and key/);
+  assert.match(text, /Save key/);
   assert.match(text, /Text models/);
   assert.doesNotMatch(text, /Image model/, '设置页不再有媒体模型选择器');
   assert.doesNotMatch(text, /Speech model/, '设置页不再有媒体模型选择器');
@@ -140,7 +140,8 @@ test('英文界面渲染关键标签（设置页）', () => {
   assert.doesNotMatch(text, /Access mode/, '接入方式不再可配置');
   assert.doesNotMatch(text, /API address/, '地址不再可配置');
   assert.doesNotMatch(text, /API protocol/, '协议不再可配置');
-  assert.equal(byLabel(tree, 'API key').props.type, 'password');
+  assert.equal(byLabel(tree, 'API key').props.type, 'text', '未聚焦时输入框显示掩码文本');
+  assert.equal(byLabel(tree, 'API key').props.placeholder, 'Enter API key', '提示写在输入框里');
   assert.equal(hasCjk(text), false, '英文界面不应残留中文：' + text);
   // 文本模型表格始终渲染：表头与操作按钮也走英文。
   const chat = textsOf(current());
@@ -165,7 +166,7 @@ test('中文回退界面保持原有文案（旧宿主/不传 t）', () => {
   assert.match(text, /连接/);
   assert.match(text, /API Key/);
   assert.match(text, /获取模型/);
-  assert.match(text, /保存地址和密钥/);
+  assert.match(text, /保存密钥/);
   assert.match(text, /文本模型/);
   assert.doesNotMatch(text, /图片模型/, '设置页不再有媒体模型选择器');
   assert.doesNotMatch(text, /minimax_edit_image/);
@@ -179,13 +180,24 @@ test('中文回退界面保持原有文案（旧宿主/不传 t）', () => {
   assert.doesNotMatch(textsOf(current()), /生成音乐/);
 });
 
+test('设置页不再显示说明性小字', () => {
+  const Client = loadClient();
+  const enT = english(Client);
+  const text = textsOf(mountSettings(Client, enT)());
+  assert.doesNotMatch(text, /no configuration is needed/, '连接区不再解释固定通道');
+  assert.doesNotMatch(text, /appear in the picker/, '文本模型区不再说明用途');
+  assert.doesNotMatch(text, /Fetch models first/, '不再单独提示先获取模型');
+  assert.doesNotMatch(text, /weekly limits/, '用量区不再重复说明 M Plan');
+  assert.doesNotMatch(text, /Every generation record/, '生成记录区不再放长说明');
+});
+
 test('接入地址与协议固定在插件内，设置页不再提供这些控件', () => {
   const Client = loadClient();
   const current = mountSettings(Client, undefined, { connection: {}, media: {}, modelOverrides: [] });
   assert.equal(byLabel(current(), '接入方式'), undefined, '不再有接入方式下拉');
   assert.equal(byLabel(current(), 'API 协议'), undefined, '不再有协议下拉');
   assert.equal(byLabel(current(), 'API 地址'), undefined, '不再有地址输入框');
-  assert.match(textsOf(current()), /api\.minimaxi\.com\/v1/, '设置页说明固定通道');
+  assert.doesNotMatch(textsOf(current()), /api\.minimaxi\.com\/v1/, '设置页不再显示固定通道说明');
 });
 
 test('只读提供商页显示插件内置的固定地址', () => {

@@ -70,7 +70,7 @@ const retryPolicyStub = () => ({
   get: () => ({
     mode: 'normal',
     maxRetries: 3,
-    retryableCodes: ['MALFORMED_RESPONSE', 'EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+    retryableCodes: ['INVALID_TOOL_ARGUMENTS', 'MALFORMED_RESPONSE', 'EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
   }),
 });
 

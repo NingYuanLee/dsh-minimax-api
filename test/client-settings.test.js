@@ -443,13 +443,13 @@ test('思考强度是多选选项', async () => {
   assert.equal(textsOf(byLabel(current(), '思考强度 1')), 'low', '勾选后摘要显示已选档位');
 });
 
-test('API Key 输入框是密码框且默认留空（密钥存凭据库）', async () => {
+test('API Key 输入框默认留空，提示写在框里，框下没有小字', async () => {
   const Client = loadClient();
   const current = await discoveredTree(Client);
   const key = byLabel(current(), 'API Key');
-  assert.equal(key.props.type, 'password');
   assert.equal(key.props.value, '');
-  assert.match(textsOf(current()), /MINIMAX_API_KEY/);
+  assert.equal(key.props.placeholder, '输入 API Key', '没有已存密钥时提示直接显示在输入框里');
+  assert.doesNotMatch(textsOf(current()), /凭据库/, '输入框下方不再有小字说明');
 });
 
 test('提供商信息是只读的，并指向真正的配置位置', () => {
@@ -562,7 +562,7 @@ test('保存时把密钥写入凭据库，配置里不留明文', async () => {
   const stored = [];
   const current = mount(Client, { setCredential: async (ref, value) => { stored.push({ ref, value }); return { ok: true }; } });
   byLabel(current(), 'API Key').props.onChange({ target: { value: 'saved-key' } });
-  await buttonByText(current(), '保存地址和密钥').props.onClick();
+  await buttonByText(current(), '保存密钥').props.onClick();
   assert.deepEqual(stored, [{ ref: 'MINIMAX_API_KEY', value: 'saved-key' }]);
   assert.equal(byLabel(current(), 'API Key').props.value, '');
 });
@@ -574,7 +574,7 @@ test('保存连接只写密钥引用，不写地址与协议', async () => {
     state: { connection: { baseURL: '' }, media: {}, modelOverrides: [] },
     mutate: async ops => { calls.push(ops); return true; },
   });
-  await buttonByText(current(), '保存地址和密钥').props.onClick();
+  await buttonByText(current(), '保存密钥').props.onClick();
   const connection = calls[0].find(op => op.path[0] === 'connection').value;
   assert.equal(connection.apiKey, '');
   assert.equal(connection.apiKeyEnv, 'MINIMAX_API_KEY');
@@ -590,7 +590,7 @@ test('保存时清掉旧配置里残留的地址与协议字段', async () => {
     state: { connection: { baseURL: 'https://gateway.example/v1', plan: 'custom', api: 'anthropic-messages' }, media: {}, modelOverrides: [] },
     mutate: async ops => { calls.push(ops); return true; },
   });
-  await buttonByText(current(), '保存地址和密钥').props.onClick();
+  await buttonByText(current(), '保存密钥').props.onClick();
   const connection = calls[0].find(op => op.path[0] === 'connection').value;
   assert.equal('baseURL' in connection, false, '旧的地址字段被删除');
   assert.equal('plan' in connection, false, '旧的接入方式字段被删除');
@@ -620,7 +620,20 @@ test('已保存配置里的旧地址字段不再回显', () => {
     connection: { baseURL: 'https://gateway.example/v1' }, media: {}, modelOverrides: [],
   } });
   assert.equal(byLabel(current(), 'API 地址'), undefined, '地址不再回显，因为它已不可配置');
-  assert.match(textsOf(current()), /api\.minimaxi\.com\/v1/, '只说明固定通道');
+  assert.doesNotMatch(textsOf(current()), /api\.minimaxi\.com\/v1/, '设置页不再显示固定通道说明');
+});
+
+test('设置页不再显示说明性小字', () => {
+  const Client = loadClient();
+  const current = mount(Client);
+  const text = textsOf(current());
+  assert.doesNotMatch(text, /接入地址与协议已固定/, '连接区不再解释固定通道');
+  assert.doesNotMatch(text, /这些模型会出现在模型选择器/, '文本模型区不再说明用途');
+  assert.doesNotMatch(text, /先获取模型。/, '不再单独提示先获取模型');
+  assert.doesNotMatch(text, /M Plan 的 5 小时与周限额；只支持订阅 Key/, '用量区不再重复说明 M Plan');
+  assert.doesNotMatch(text, /全部生成记录与状态/, '生成记录区不再放长说明');
+  assert.doesNotMatch(text, /失效记录指生成失败/, '清理区不再放长说明');
+  assert.doesNotMatch(text, /密钥存在 dsh 凭据库/, '密钥信息不再单独占一行');
 });
 
 const TASKS = [
@@ -964,7 +977,7 @@ test('多模态生成区块：刷新按钮点击后进入刷新状态，完成�
   });
 });
 
-test('设置页显示已保存密钥的掩码提示（前 8 位 + 后 4 位）', async () => {
+test('已保存密钥的掩码显示在输入框里', async () => {
   const Client = loadClient();
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async url => {
@@ -978,11 +991,25 @@ test('设置页显示已保存密钥的掩码提示（前 8 位 + 后 4 位）',
     const cleanups = [];
     for (const effect of Client.runtime.effects.slice()) { const dispose = effect(); if (typeof dispose === 'function') cleanups.push(dispose); }
     for (let i = 0; i < 4; i++) await new Promise(resolve => setTimeout(resolve, 0));
-    assert.match(textsOf(current()), /当前密钥：key-12••••••••ijabcd/);
+    assert.equal(byLabel(current(), 'API Key').props.value, 'key-12••••••••ijabcd', '输入框里显示掩码');
+    assert.doesNotMatch(textsOf(current()), /当前：/, '掩码不再单独写成一行小字');
     for (const dispose of cleanups) dispose();
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+test('输入密钥时是密码框，失焦后框里显示左右各 6 位', async () => {
+  const Client = loadClient();
+  const current = mount(Client);
+  assert.equal(byLabel(current(), 'API Key').props.type, 'text', '未聚焦时是普通文本框，用来显示掩码');
+  byLabel(current(), 'API Key').props.onFocus();
+  const focused = byLabel(current(), 'API Key');
+  assert.equal(focused.props.type, 'password', '聚焦时是密码框，输入过程不落屏');
+  focused.props.onChange({ target: { value: 'sk-1234567890abcdefghijABCD' } });
+  assert.equal(byLabel(current(), 'API Key').props.value, 'sk-1234567890abcdefghijABCD', '输入过程中保留原文');
+  byLabel(current(), 'API Key').props.onBlur();
+  assert.equal(byLabel(current(), 'API Key').props.value, 'sk-123••••••••ijABCD', '失焦后只显示前后各 6 位');
 });
 
 test('多模态生成区块：批量删除失败时对话框保持打开，并提示原因', async () => {

@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { mkdir, writeFile, rename } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import { normalizeBaseURL, apiRootOf, readCatalog, chatModels, expandPath, FIXED_BASE_URL, FIXED_API } from './catalog.js';
-import { buildChatAdapter } from './adapter.js';
+import { registerChatRoute } from './adapter.js';
 import { MediaManager } from './media.js';
 import { fetchQuota } from './minimax-api.js';
 import { MinimaxQuotaService, QUOTA_NAMESPACE } from './quota-service.js';
@@ -72,8 +72,9 @@ export const Config = z.object({
     maxTokens: z.number().min(1).step(1),
     reasoningEfforts: z.array(z.union(['none', 'low', 'medium', 'high', 'xhigh', 'max'])).default([]),
   })).default([]).volatile(),
-  // 本路由的模型请求重试策略。MiniMax 会偶发返回不完整的工具调用块（参数 JSON 缺收尾括号），
-  // DSH 报 MALFORMED_RESPONSE；该错误码默认不在可重试集合里，这里显式加入，由 dsh-llm-retry 按策略有限重试。
+  // 本路由的模型请求重试策略。MiniMax 会偶发返回不完整的工具调用块（参数 JSON 缺收尾括号）。
+  // 0.2.2 及更早 DSH 把它报成 MALFORMED_RESPONSE；0.2.3 起改报 INVALID_TOOL_ARGUMENTS，并且默认重试集合已包含它。
+  // 这里显式列出两个错误码：显式 retryableCodes 会覆盖默认集合，漏掉新码就等于关掉这条兜底。
   //
   // 实测（2026-11-18）：截断在 Anthropic 兼容通道与 OpenAI 兼容通道都会出现，与用哪条通道无关，
   // 根因在上游生成侧。切换通道消除的是 Anthropic 通道「流式块不闭合、整轮失败」那类结构缺陷，
@@ -88,7 +89,7 @@ export const Config = z.object({
   retryPolicy: RetryPolicySchema.default({
     mode: 'normal',
     maxRetries: 5,
-    retryableCodes: ['MALFORMED_RESPONSE', 'EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+    retryableCodes: ['INVALID_TOOL_ARGUMENTS', 'MALFORMED_RESPONSE', 'EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
     backoff: { initialDelayMs: 800, maxDelayMs: 20000, jitterRatio: 0.25 },
   }).volatile(),
 });
@@ -216,11 +217,7 @@ export async function apply(ctx, config) {
         // - Chat Completions：输出上限走 max_completion_tokens（max_tokens 已废弃）；思考深度走
         //   reasoning_effort（low/medium/high/xhigh/max），思考内容在 reasoning_content。
         const compat = { thinkingFormat: 'openai', maxTokensField: 'max_completion_tokens', supportsReasoningEffort: true };
-        const adapter = buildChatAdapter(ctx, { displayName: 'MiniMax', api, baseURL, apiKeyEnv: captured.apiKeyEnv, models, compat, retryPolicy: config.retryPolicy.get() });
-        // Build the next snapshot before removing a healthy registration.
-        await adapter.listModels(name);
-        registration?.();
-        registration = ctx.llm.registerAdapter([name], adapter);
+        registration = await registerChatRoute(ctx, registration, { displayName: 'MiniMax', api, baseURL, apiKeyEnv: captured.apiKeyEnv, models, compat, retryPolicy: config.retryPolicy.get() }, captured.apiKey);
       } else { registration?.(); registration = undefined; }
       catalog = next;
       lastError = null;
@@ -310,12 +307,14 @@ export async function apply(ctx, config) {
   // 设置页「获取模型」把草稿地址和一次性密钥交给这个回调；命名空间必须是插件实例 id。
   try { ctx.llm?.registerModelDiscovery?.(instanceId(), (request, signal) => discover(request, signal)); }
   catch (error) { ctx.logger?.warn?.('minimax-api: registerModelDiscovery 失败 ' + (error?.message || error)); }
-  // 头像菜单里的「模型」页只列出声明过的可配置提供商。空 settingsPath 表示整段插件配置
-  // 都属于这一行，所以密钥还没配好时这一行也在。和 Qoder 连接器同一套注册。
+  // 新版共享 pi-ai 服务会为注册的路由维护目录，不能重复声明同一 provider。
+  // 旧版仍需自行声明，确保尚未配置密钥时设置页也能显示。
   try {
-    directory = ctx.llm?.registerConfigurableProviders?.([{
-      provider: name, displayName: 'MiniMax', settingsNs: instanceId(), settingsPath: [], declared: false,
-    }]);
+    if (!ctx.get('piAiProviders')) {
+      directory = ctx.llm?.registerConfigurableProviders?.([{
+        provider: name, displayName: 'MiniMax', settingsNs: instanceId(), settingsPath: [], declared: false,
+      }]);
+    }
   } catch (error) { ctx.logger?.warn?.('minimax-api: registerConfigurableProviders 失败 ' + (error?.message || error)); }
   const toolFactories = [];
   const toolDisposers = [];

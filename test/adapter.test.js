@@ -3,7 +3,28 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { LlmAdapter, createUserMessage, createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm';
-import { buildChatAdapter, createAdapterScope } from '../src/adapter.js';
+import { buildChatAdapter, createAdapterScope, registerChatRoute } from '../src/adapter.js';
+
+test('共享 provider 服务在刷新时替换配置，不重复注册或泄漏直接密钥', async () => {
+  const calls = [];
+  const handle = Object.assign(() => calls.push('dispose'), { replace: profile => calls.push(['replace', profile]) });
+  const ctx = { get: name => name === 'piAiProviders' ? { register: (id, profile) => { calls.push(['register', id, profile]); return handle; } } : undefined };
+  const profile = { apiKeyEnv: 'TEST_KEY', models: [{ id: 'one' }] };
+  const first = await registerChatRoute(ctx, undefined, profile, '');
+  const second = await registerChatRoute(ctx, first, { ...profile, models: [{ id: 'two' }] }, '');
+  assert.equal(second, first);
+  assert.deepEqual(calls.map(call => call[0]), ['register', 'replace']);
+  await assert.rejects(registerChatRoute(ctx, second, profile, 'secret-direct-key'), /凭据库/);
+  assert.equal(JSON.stringify(calls).includes('secret-direct-key'), false);
+  assert.equal(calls.length, 2);
+});
+
+test('旧宿主仍使用独立适配器，构建失败时不撤销现有路由', async () => {
+  let disposed = false;
+  const ctx = { fiber: {}, logger: console, get: () => undefined, llm: { registerAdapter: () => { throw new Error('unexpected'); } } };
+  await assert.rejects(registerChatRoute(ctx, () => { disposed = true; }, { api: 'invalid', models: [{ id: 'one' }] }, ''));
+  assert.equal(disposed, false);
+});
 
 test('official adapter preserves tool call roundtrip and credential reference', async t => {
   const requests = [];
@@ -25,7 +46,7 @@ test('official adapter preserves tool call roundtrip and credential reference', 
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); t.after(() => server.close());
   const ctx = { fiber: {}, logger: console, get: name => name === 'credentials' ? { resolve: async ref => ref === 'TEST_MINIMAX_KEY' ? { value: 'test-secret' } : undefined, readRecord: async () => undefined, listRecords: async () => [] } : undefined };
-  const adapter = buildChatAdapter(ctx, { api: 'openai-completions', baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKeyEnv: 'TEST_MINIMAX_KEY', models: [{ id: 'MiniMax-M3.1-Flash', contextWindow: 1000000, maxTokens: 131072 }] });
+  const adapter = buildChatAdapter(ctx, { api: 'openai-completions', baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKeyEnv: 'TEST_MINIMAX_KEY', models: [{ id: 'MiniMax-M3.1-Flash', contextWindow: 1000000, maxTokens: 131072 }] }, 'direct-test-secret');
   // The capture must yield the official adapter, not a look-alike: this is the
   // assertion that turns a dsh registration change into a failing test.
   assert.ok(adapter instanceof LlmAdapter, 'captured adapter must be an official LlmAdapter instance');
@@ -41,7 +62,7 @@ test('official adapter preserves tool call roundtrip and credential reference', 
   const second = []; for await (const chunk of adapter.stream({ ...base, messages: [user, assistant, tool] })) second.push(chunk);
   assert.match(JSON.stringify(second), /ROUNDTRIP_OK/);
   assert.equal(requests.length, 2);
-  assert.ok(requests.every(r => r.auth === 'Bearer test-secret' && r.path === '/v1/chat/completions'));
+  assert.ok(requests.every(r => r.auth === 'Bearer direct-test-secret' && r.path === '/v1/chat/completions'));
   assert.equal(requests[1].body.messages.find(x => x.role === 'tool').tool_call_id, 'call_demo');
 });
 

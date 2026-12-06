@@ -61,9 +61,45 @@ export function createAdapterScope(ctx, onAdapter) {
 // Pin the peer version and exercise this factory in integration tests. The public
 // adapter plugin builds its own protocol snapshot; only registration is captured.
 // No global fetch, shared settings, sibling adapter or OAuth record is modified.
-export function buildChatAdapter(ctx, profile) {
+export function buildChatAdapter(ctx, profile, directKey) {
   let adapter;
-  applyPiAi(createAdapterScope(ctx, value => { adapter = value; }), PiAiConfig({ providers: { 'minimax-api': profile } }));
+  const scope = createAdapterScope(ctx, value => { adapter = value; });
+  if (typeof directKey === 'string' && directKey.trim()) {
+    const originalGet = scope.get;
+    scope.get = name => {
+      const service = originalGet(name);
+      if (name !== 'credentials') return service;
+      return new Proxy(service || {}, {
+        get(target, prop) {
+          if (prop === 'resolve') return async ref => ref === profile.apiKeyEnv ? { value: directKey.trim() } : target.resolve?.(ref);
+          const value = target[prop];
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+    };
+  }
+  applyPiAi(scope, PiAiConfig({ providers: { 'minimax-api': profile } }));
   if (!adapter) throw new Error('官方适配器未能创建 MiniMax 路由；请检查 dsh 兼容版本');
   return adapter;
+}
+
+// New hosts own the shared pi-ai adapter. Older hosts still need a private
+// adapter snapshot. Do not put a direct secret in a provider profile: the
+// host may expose profile fields through its model directory.
+export async function registerChatRoute(ctx, registration, profile, directKey) {
+  const providers = ctx.get('piAiProviders');
+  if (providers) {
+    if (typeof directKey === 'string' && directKey.trim()) {
+      throw new Error('当前宿主的对话模型不支持直接配置 API Key；请将密钥存入凭据库并使用凭据引用');
+    }
+    if (registration) {
+      registration.replace(profile);
+      return registration;
+    }
+    return providers.register('minimax-api', profile);
+  }
+  const adapter = buildChatAdapter(ctx, profile, directKey);
+  await adapter.listModels('minimax-api');
+  registration?.();
+  return ctx.llm.registerAdapter(['minimax-api'], adapter);
 }

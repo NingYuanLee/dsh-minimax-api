@@ -56,19 +56,13 @@ export const zh = {
   'provider.value.modelSource': '上游 /v1/models 发现 + 本页显式配置',
   'provider.value.configLocation': '插件 → {pkg} → MiniMax API接入',
   'settings.connection': '连接',
-  'settings.channelHint': '接入地址与协议已固定为官方 OpenAI 兼容通道（api.minimaxi.com/v1），无需配置。',
   'settings.apiKey': 'API Key',
-  'settings.apiKeyPlaceholder': '留空沿用已存密钥',
-  'settings.keyHint': '当前密钥：',
-  'settings.credentialHint': '密钥写入 dsh 凭据库（{ref}），不写入配置。',
+  'settings.apiKeyPlaceholder': '输入 API Key',
   'settings.action.getModels': '获取模型',
   'settings.action.gettingModels': '获取中…',
-  'settings.action.saveConnection': '保存地址和密钥',
+  'settings.action.saveConnection': '保存密钥',
   'settings.action.saving': '保存中…',
   'settings.chatModels': '文本模型',
-  'settings.chatHint': '这些模型会出现在模型选择器；媒体默认存到 ~/.dsh/plugins/dsh-minimax-api。',
-  'settings.discoveredCount': '已获取 {count} 个模型。',
-  'settings.chatEmptyHint': '先获取模型。',
   'settings.table.modelId': '模型 ID',
   'settings.table.displayName': '显示名称',
   'settings.table.images': '图片',
@@ -94,7 +88,6 @@ export const zh = {
   'settings.effort.levelAria': '思考强度 {level} {index}',
   'settings.writableBlocked': '配置被更高优先级层覆盖，不能在此修改。',
   'settings.tasks.title': '多模态生成',
-  'settings.tasks.hint': '全部生成记录与状态。结果保存在插件的媒体目录，有效期内可以多次下载。生成失败、提交结果未知，或结果已生成但地址过期且没下载的记录算失效，可以删除；已保存的记录在详情里删除。',
   'settings.tasks.empty': '还没有生成记录。',
   'settings.tasks.loading': '正在读取生成记录…',
   'settings.tasks.failed': '读取失败：{message}',
@@ -243,10 +236,10 @@ export const zh = {
   'settings.writeUnavailable': '当前页面写不了配置。',
   'settings.save.rejected': '未保存：检查权限、配置来源或其他窗口的更新。',
   'settings.save.failed': '保存失败，草稿已保留，请检查配置或重新加载。',
-  'settings.save.addressPending': '地址已保存，正在写入密钥。',
-  'settings.save.addressDone': '地址已保存。',
-  'settings.save.keyFailed': '地址已保存，但密钥未写入：{message}',
-  'settings.save.credentialDone': '地址和密钥已保存。密钥在凭据库（{ref}）。',
+  'settings.save.addressPending': '正在写入密钥…',
+  'settings.save.addressDone': '已保存，密钥保持不变。',
+  'settings.save.keyFailed': '配置已保存，但密钥未写入：{message}',
+  'settings.save.credentialDone': '密钥已保存。',
   'settings.save.needModels': '先点「获取模型」，或先选择一条文本模型。',
   'settings.save.chatCount': '已保存 {count} 条文本模型。',
   'settings.section.label': 'MiniMax API',
@@ -275,7 +268,6 @@ export const zh = {
   'quota.shortWeekly': 'w',
   'quota.rowValue': '{short5h} {percent5h} · {shortWeekly} {percentWeekly}',
   'quota.openDetail': '查看 MiniMax 用量明细',
-  'quota.settingsHint': 'M Plan 的 5 小时与周限额；只支持订阅 Key。',
   'quota.noSubscription': '当前 API Key 没有 M Plan 额度，按量付费 Key 不适用。',
   'error.unknown': '未知错误',
 };
@@ -325,19 +317,13 @@ export const en = {
   'provider.value.modelSource': 'Upstream /v1/models discovery + explicit configuration on this page',
   'provider.value.configLocation': 'Plugins → {pkg} → MiniMax API Access',
   'settings.connection': 'Connection',
-  'settings.channelHint': 'The address and protocol are fixed to the official OpenAI-compatible channel (api.minimaxi.com/v1); no configuration is needed.',
   'settings.apiKey': 'API key',
-  'settings.apiKeyPlaceholder': 'Leave blank to keep the saved key',
-  'settings.keyHint': 'Current key: ',
-  'settings.credentialHint': 'The key is stored in the dsh credential store ({ref}), not in the config file.',
+  'settings.apiKeyPlaceholder': 'Enter API key',
   'settings.action.getModels': 'Get models',
   'settings.action.gettingModels': 'Getting models…',
-  'settings.action.saveConnection': 'Save address and key',
+  'settings.action.saveConnection': 'Save key',
   'settings.action.saving': 'Saving…',
   'settings.chatModels': 'Text models',
-  'settings.chatHint': 'These models appear in the picker; media defaults to ~/.dsh/plugins/dsh-minimax-api.',
-  'settings.discoveredCount': '{count} models fetched.',
-  'settings.chatEmptyHint': 'Fetch models first.',
   'settings.table.modelId': 'Model ID',
   'settings.table.displayName': 'Display name',
   'settings.table.images': 'Images',
@@ -363,7 +349,6 @@ export const en = {
   'settings.effort.levelAria': 'Reasoning effort {level} {index}',
   'settings.writableBlocked': 'Overridden by a higher-priority layer; cannot be edited here.',
   'settings.tasks.title': 'Multimodal generation',
-  'settings.tasks.hint': 'Every generation record with its status. Results are kept in the plugin media directory and can be downloaded again while the upstream link is valid. A record is invalid when generation failed, the submission outcome is unknown, or the result was ready but the link expired before it was downloaded; invalid records can be deleted, and saved records are deleted from the details dialog.',
   'settings.tasks.empty': 'No generation records yet.',
   'settings.tasks.loading': 'Loading generation records…',
   'settings.tasks.failed': 'Failed to load: {message}',
@@ -512,10 +497,10 @@ export const en = {
   'settings.writeUnavailable': 'This page cannot write configuration.',
   'settings.save.rejected': 'Not saved: check permissions, configuration source, or another window\'s update.',
   'settings.save.failed': 'Save failed. The draft is preserved; check the configuration or reload the page.',
-  'settings.save.addressPending': 'Address saved. Writing the key…',
-  'settings.save.addressDone': 'Address saved.',
-  'settings.save.keyFailed': 'Address saved, but the key was not written: {message}',
-  'settings.save.credentialDone': 'Address and key saved. The key is in the credential store ({ref}).',
+  'settings.save.addressPending': 'Writing the key…',
+  'settings.save.addressDone': 'Saved; the key is unchanged.',
+  'settings.save.keyFailed': 'Configuration saved, but the key was not written: {message}',
+  'settings.save.credentialDone': 'Key saved.',
   'settings.save.needModels': 'Click "Get models" first, or select a text model first.',
   'settings.save.chatCount': 'Saved {count} text models.',
   'settings.section.label': 'MiniMax API',
@@ -544,7 +529,6 @@ export const en = {
   'quota.shortWeekly': 'w',
   'quota.rowValue': '{short5h} {percent5h} · {shortWeekly} {percentWeekly}',
   'quota.openDetail': 'Show MiniMax usage details',
-  'quota.settingsHint': 'M Plan 5-hour and weekly limits; subscription keys only.',
   'quota.noSubscription': 'This API key has no M Plan quota; pay-as-you-go keys do not apply.',
   'error.unknown': 'Unknown error',
 };
@@ -740,6 +724,14 @@ function keyFailureOf(draft, t) {
   if (!LEGAL_API_KEY.test(value)) return t('settings.keyFailure.charset');
   return undefined;
 }
+// 输入框里的密钥掩码：与宿主 src/probe-service.js 的 maskKey 同一套规则——
+// 前 6 位 + 后 6 位，中间用点遮住；不足 18 位（中间遮不住 6 位）只显示点。
+function maskKeyText(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) return '';
+  if (text.length < 18) return '••••••••';
+  return text.slice(0, 6) + '••••••••' + text.slice(-6);
+}
 
 const SIZE_UNITS = { '': 1, k: 1000, m: 1000000 };
 // 思考强度是模型覆盖项里可选的档位；MiniMax 没有公开按模型分档的默认值，所以默认全不勾。
@@ -885,6 +877,7 @@ export function MinimaxSettings(props) {
   const [draft, setDraft] = useState(null);
   const [keyDraft, setKeyDraft] = useState('');
   const [keyHint, setKeyHint] = useState('');
+  const [keyFocused, setKeyFocused] = useState(false);
   const [message, setMessage] = useState('');
   const [discoverNotice, setDiscoverNotice] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -1173,14 +1166,20 @@ export function MinimaxSettings(props) {
   return h('section', { style: ui.page },
     h('section', { style: ui.card },
       h('h3', { style: ui.titleRow }, h(SectionIcon, { kind: 'connection' }), h('span', null, t('settings.connection'))),
-      h('p', { style: ui.hint }, t('settings.channelHint')),
       h('label', { style: ui.label }, t('settings.apiKey'),
-        h('input', { type: 'password', autoComplete: 'new-password', value: keyDraft, disabled: busy, placeholder: t('settings.apiKeyPlaceholder'),
-          'aria-label': t('settings.apiKey'), onChange: event => setKeyDraft(event.target.value), style: ui.control })),
+        h('input', {
+          // 聚焦时是密码框：输入过程不落屏；失焦后显示掩码（前 6 位 + 后 6 位）。
+          type: keyFocused ? 'password' : 'text',
+          autoComplete: 'new-password', autoCapitalize: 'off', spellCheck: false,
+          value: keyFocused ? keyDraft : (keyDraft ? maskKeyText(keyDraft) : keyHint),
+          disabled: busy, placeholder: t('settings.apiKeyPlaceholder'),
+          'aria-label': t('settings.apiKey'),
+          onFocus: () => setKeyFocused(true),
+          onBlur: () => setKeyFocused(false),
+          onChange: event => setKeyDraft(event.target.value),
+          style: ui.control,
+        })),
       keyFailure ? h('p', { role: 'alert', style: ui.alert }, keyFailure) : null,
-      keyHint ? h('p', { style: ui.hint }, t('settings.keyHint'),
-        h('code', { style: { fontFamily: 'var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)', fontSize: 12 } }, keyHint)) : null,
-      h('p', { style: ui.hint }, t('settings.credentialHint', { ref: KEY_REF })),
       h('div', { style: ui.row },
         h('button', { type: 'button', disabled: busy || discovering, onClick: () => discover(), style: ui.button }, discovering ? t('settings.action.gettingModels') : t('settings.action.getModels')),
         discoverNotice ? h('span', { role: 'status', style: { flex: '1 1 220px', minWidth: 0, color: discoverNotice.ok ? 'var(--dsw-alias-state-success-primary)' : 'var(--dsw-alias-state-error-primary)', fontSize: 13 } }, discoverNotice.text) : null,
@@ -1188,8 +1187,6 @@ export function MinimaxSettings(props) {
     h(MinimaxQuotaSection, { t }),
     h('section', { style: ui.card },
       h('h3', { style: ui.titleRow }, h(SectionIcon, { kind: 'chat' }), h('span', null, t('settings.chatModels'))),
-      h('p', { style: ui.hint }, t('settings.chatHint')),
-      h('p', { style: ui.hint }, discovered ? t('settings.discoveredCount', { count: ids.length }) : t('settings.chatEmptyHint')),
       h('div', { style: { overflowX: 'auto', minWidth: 0, maxWidth: '100%' } },
         h('table', { style: ui.table },
           h('thead', null, h('tr', null, ...['', 'settings.table.modelId', 'settings.table.displayName', 'settings.table.images', 'settings.table.context', 'settings.table.maxOutput', 'settings.table.effort'].map(label => h('th', { key: label || 'actions', style: ui.head }, label ? t(label) : '')))),
@@ -1693,7 +1690,6 @@ export function MinimaxQuotaSection({ t = zhT }) {
   }
   return h('section', { style: ui.card },
     head,
-    h('p', { style: ui.hint }, t('quota.settingsHint')),
     status === 'loading' ? h('p', { style: ui.hint }, t('quota.loading')) : null,
     status === 'ready' ? h(QuotaLimitRows, { data, t, now }) : null,
     status === 'error' ? h('p', { role: 'alert', style: ui.alert }, message || t('quota.unavailable')) : null,
@@ -2359,7 +2355,6 @@ export function MinimaxTasksSection({ t = zhT, autoCleanDays = 0, onSaveAutoClea
         h('button', { type: 'button', disabled: !!busy || !savedTargets.length, onClick: () => { void confirmSavedDelete(); }, style: ui.danger }, busy === 'saved' ? t('settings.tasks.action.working') : t('settings.tasks.savedCleanup.confirm'))))) : null;
   return h('section', { style: ui.card },
     h('h3', { style: ui.titleRow }, h(SectionIcon, { kind: 'tasks' }), h('span', null, t('settings.tasks.title'))),
-    h('p', { style: ui.hint }, t('settings.tasks.hint')),
     state.status === 'loading' ? h('p', { style: ui.hint }, t('settings.tasks.loading')) : null,
     state.status === 'error' ? h('p', { role: 'alert', style: ui.alert }, t('settings.tasks.failed', { message: state.message || t('error.unknown') })) : null,
     filters,
@@ -2401,8 +2396,7 @@ export function MinimaxTasksSection({ t = zhT, autoCleanDays = 0, onSaveAutoClea
             type: 'button', disabled: !!busy, style: { ...ui.button, justifySelf: 'start' },
             ref: node => { savedTriggerRef.current = node; },
             onClick: () => setSavedDialog(true),
-          }, t('settings.tasks.savedCleanup.run')))),
-      h('p', { style: { ...ui.hint, margin: 0 } }, t('settings.tasks.cleanup.hint'))),
+          }, t('settings.tasks.savedCleanup.run'))))),
     h(Toast, { message: notice }));
 }
 
