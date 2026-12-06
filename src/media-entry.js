@@ -96,7 +96,7 @@ export async function apply(ctx) {
     aigc_watermark: watermarkParam,
   });
   const voiceParams = () => ({
-    voice_id: { type: 'string', description: '音色 ID；可用 minimax_list_voices 查询' },
+    voice_id: { type: 'string', required: true, description: '音色 ID（上游必填，缺省会报 2013）；可用 minimax_list_voices 查询' },
     speed: { type: 'number', description: '语速，0.5–2，默认 1' },
     vol: { type: 'number', description: '音量，0–10，默认 1' },
     pitch: { type: 'integer', description: '音高，-12–12，默认 0' },

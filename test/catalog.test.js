@@ -7,6 +7,7 @@ test('发现结果与内置常量合并，媒体模型不会进入对话清单',
   const ids = catalog.map(x => x.id);
   assert.ok(ids.includes('MiniMax-M3.1-Flash'));
   assert.ok(ids.includes('MiniMax-M3'), '内置对话模型应补齐');
+  assert.ok(ids.includes('MiniMax-M4'), '内置对话模型应补齐');
   assert.ok(ids.includes('image-01'), '内置媒体模型应补齐');
   assert.ok(catalog.every(x => x.verified === false));
   assert.equal(catalog.find(x => x.id === 'image-01').category, 'image');
@@ -22,7 +23,7 @@ test('发现结果与内置常量合并，媒体模型不会进入对话清单',
   assert.match(catalog.find(x => x.id === 'image-01-live').note, /画风|style/);
   assert.doesNotMatch(catalog.find(x => x.id === 'image-01-live').note, /仅支持图生图/);
   // 只有对话模型进入模型选择器
-  assert.deepEqual(chatModels(catalog).map(x => x.id), ['MiniMax-M3.1-Flash', 'MiniMax-M3']);
+  assert.deepEqual(chatModels(catalog).map(x => x.id), ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3']);
   assert.deepEqual(chatModels(catalog, [{ id: 'MiniMax-M3' }]).map(x => x.id), ['MiniMax-M3']);
 });
 
@@ -58,6 +59,12 @@ test('畸形元数据与非法覆盖项提前失败', () => {
 });
 
 test('官方对话模型参数：100 万上下文、131072 输出、图片输入、思考档位', () => {
+  const m4 = classifyModel({ id: 'MiniMax-M4' });
+  assert.deepEqual(m4.input, ['text', 'image'], 'M4 是原生多模态模型，图片输入不能被关键字兜底抹掉');
+  assert.equal(m4.contextWindow, 1000000);
+  assert.equal(m4.maxTokens, 131072);
+  assert.deepEqual(m4.reasoningEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(m4.source, 'known-rule');
   const flash = classifyModel({ id: 'MiniMax-M3.1-Flash' });
   assert.deepEqual(flash.input, ['text', 'image']);
   assert.equal(flash.contextWindow, 1000000);
@@ -106,4 +113,20 @@ test('结果保存目录支持 ~ 与环境变量写法', () => {
   // 未定义的变量保持原样，便于用户看出写错了
   assert.equal(expandPath('%NOT_SET_VAR_XYZ%\\a'), '%NOT_SET_VAR_XYZ%\\a');
   delete process.env.MINIMAX_TEST_DIR;
+});
+
+test('发现接口只给 ID 时，M4 仍按内置常量拿到图片输入与思考档位', () => {
+  // /v1/models 会列出 MiniMax-M4，但不带输入模态与档位。没有内置常量时它会按关键字兜底成
+  // 纯文本、无档位的对话模型：模型选择器里既不能贴图，也没有思考深度可选。
+  const discovered = readCatalog({ data: [{ id: 'MiniMax-M4', object: 'model', owned_by: 'minimax' }] });
+  const m4 = discovered.find(x => x.id === 'MiniMax-M4');
+  assert.equal(m4.category, 'chat');
+  assert.deepEqual(m4.input, ['text', 'image']);
+  assert.deepEqual(m4.reasoningEfforts, ['low', 'medium', 'high', 'xhigh', 'max']);
+  const chat = chatModels(discovered).find(x => x.id === 'MiniMax-M4');
+  assert.deepEqual(chat.input, ['text', 'image']);
+  assert.deepEqual(Object.keys(chat.reasoningEfforts), ['low', 'medium', 'high', 'xhigh', 'max']);
+  // 显式覆盖仍然优先：用户可以在设置里关掉图片输入。
+  const off = readCatalog({ data: [{ id: 'MiniMax-M4' }] }, [{ id: 'MiniMax-M4', imageSupported: false }]);
+  assert.deepEqual(off.find(x => x.id === 'MiniMax-M4').input, ['text']);
 });

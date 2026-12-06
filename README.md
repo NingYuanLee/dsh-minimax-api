@@ -34,7 +34,7 @@ The plugin registers two components: `minimax-api` (chat, model catalog, setting
 | `minimax_edit_image` | Image to image. `model` is required: the H3-Image models go to `/v1/images/edits` (1–16 reference images), the image-01 models to `/v1/image_generation` (1–5 portrait subject references). |
 | `minimax_generate_video` | Video generation. `model` is required: the H3 family goes to `/v2/video_generation` (text to video, first frame, last frame, up to 9 reference images / 3 reference videos / 3 reference audio clips, and `generate_audio`), the Hailuo and 01 models to `/v1/video_generation` (6 s or 10 s). |
 | `minimax_list_voices` | Lists the `voice_id` values this account can use (`system` / `voice_cloning` / `voice_generation` / `all`). |
-| `minimax_speak` | Synchronous text to speech: `text` up to 10000 characters, `model`, `voice_id`, speed, volume, pitch, emotion and format. |
+| `minimax_speak` | Synchronous text to speech: `text` up to 10000 characters, `model` and `voice_id` (both required), speed, volume, pitch, emotion and format. |
 | `minimax_speak_long` | Asynchronous long-form speech: `text` up to 100000 characters, returns a task id to fetch with `minimax_media_status`. |
 | `minimax_transcribe` | Speech to text: uploads an audio file and returns the transcript. The only model (`asr-1.0`) may be omitted. |
 | `minimax_generate_music` | Text to music. Retired by MiniMax — see [Music](#music-is-retired). |
@@ -205,6 +205,7 @@ The settings page writes the API key into the dsh credential service under the r
 
 | Model | Context | Recommended output | Image input | Thinking |
 | --- | --- | --- | --- | --- |
+| `MiniMax-M4` | 1,000,000 | 131,072 | yes | Always on; depth `low` / `medium` / `high` / `xhigh` / `max` (server default `max`) |
 | `MiniMax-M3.1-Flash` | 1,000,000 | 131,072 | yes | Always on; depth `low` / `medium` / `high` / `xhigh` / `max` |
 | `MiniMax-M3` | 1,000,000 | 131,072 | yes | Adaptive; no effort dial |
 
@@ -219,12 +220,12 @@ The plugin maps MiniMax's text parameters onto the dsh surfaces that own them; t
 | `max_completion_tokens` (Chat Completions) / `max_tokens` (Anthropic) / `max_output_tokens` (Responses) | Sends the request's output cap under the field that protocol expects — `max_tokens` is never sent, it is deprecated upstream | dsh picks the cap per call; the model table's max-output column is the catalog default (131,072 recommended, 524,288 hard cap) |
 | `reasoning_effort` (Chat Completions) | Sent as `reasoning_effort` with `low` / `medium` / `high` / `xhigh` / `max`; nothing is sent when no level is chosen, so the server keeps its default (`max`) | Reasoning level in the model picker; the levels on offer come from the model table's reasoning column |
 | `output_config.effort` (Anthropic-compatible) | Sent as `output_config.effort` with the same five levels | Same reasoning level |
-| `thinking` | Only `adaptive` is ever sent. On the Anthropic route the plugin forces adaptive thinking, because pi-ai's default budget form (`type: "enabled"`, `budget_tokens`) is not accepted by MiniMax | Implicit: `MiniMax-M3.1-Flash` always thinks; `MiniMax-M3` thinks when a level is selected, otherwise the server default stands |
+| `thinking` | Only `adaptive` is ever sent. On the Anthropic route the plugin forces adaptive thinking, because pi-ai's default budget form (`type: "enabled"`, `budget_tokens`) is not accepted by MiniMax | Implicit: `MiniMax-M4` and `MiniMax-M3.1-Flash` always think; `MiniMax-M3` thinks when a level is selected, otherwise the server default stands |
 | `reasoning_content` | Parsed as the model's thinking channel; no switch is sent (`reasoning_split` defaults to the split form) | Read-only |
 | `temperature` / `top_p` | Not sent as user knobs; MiniMax ignores them anyway (fixed at 1 and 0.95) | Not available — upstream ignores the value |
 | `service_tier`, `reasoning_split`, `seed` for text | Not exposed: the adapter has no field for them | Not available |
 
-Two route differences worth knowing: `MiniMax-M3` defaults to adaptive thinking on the OpenAI-compatible route but to no thinking on the Anthropic-compatible route, and `MiniMax-M3.1-Flash` rejects `thinking: disabled` on both. The plugin therefore never sends a disable request.
+Two route differences worth knowing: `MiniMax-M3` defaults to adaptive thinking on the OpenAI-compatible route but to no thinking on the Anthropic-compatible route, and `MiniMax-M4` / `MiniMax-M3.1-Flash` reject `thinking: disabled` on both. The plugin therefore never sends a disable request.
 
 The chat catalog is the merge of `GET {root}/v1/models` and the plugin's built-in constants. The media model list is separate: it comes from the official interface specs, so it follows upstream changes instead of being hardcoded.
 
@@ -273,7 +274,7 @@ Installing any dsh plugin runs third-party code with your user permissions, and 
 - **Chat:** choose **MiniMax** in the model picker. Only chat models are listed; the settings page's model table is what the picker shows, so delete a row and save to hide that model.
 - **Images:** name the `model` in the call; one call generates and saves; inline the result with an absolute local path — `![alt](<D:/path/result-1.png>)`. dsh Web serves it through `/api/file`; the limit is 20 MiB per file.
 - **Video:** name the `model` and submit a job. Call `minimax_media_status` with the returned `task_id` until the result is saved or the task failed; the status card does not refresh by itself. Do not resubmit a job whose submission status is unknown — that would be billed twice.
-- **Speech:** `minimax_speak` writes an audio file for text up to 10000 characters; `minimax_speak_long` submits an asynchronous job for long text and returns a task id to fetch with `minimax_media_status`; both need an explicit `model`, and `minimax_list_voices` returns the `voice_id` values to pass to either. `minimax_transcribe` uploads a local audio file and returns the transcript as text.
+- **Speech:** `minimax_speak` writes an audio file for text up to 10000 characters; `minimax_speak_long` submits an asynchronous job for long text and returns a task id to fetch with `minimax_media_status`; both need an explicit `model` and `voice_id` (upstream rejects a missing voice), and `minimax_list_voices` returns the `voice_id` values to pass to either. `minimax_transcribe` uploads a local audio file and returns the transcript as text.
 - **Records:** `Settings → MiniMax API` → Multimodal generation lists every local generation record and can be filtered by type, status, creation time and workspace; the Details dialog holds the full information, Open folder and Download / Redownload (a saved task can be downloaded again while its link is valid, and nothing is regenerated), Delete removes an invalid record, and Clear invalid records removes all invalid records at once.
 - **Display:** video and audio appear in the tool result card player. Do not inline them with Markdown image syntax — the chat does not render them and shows a broken image instead.
 

@@ -2,6 +2,14 @@
 
 All notable changes to `dsh-minimax-api` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Added
+- **`MiniMax-M4` 进入内置对话模型。** 发现接口会列出 M4，但不带输入模态与思考档位，它此前按关键字兜底成纯文本模型：模型选择器里不能贴图，也没有思考深度可选。现在按官方文档声明为 100 万上下文、文本 + 图片输入、思考档位 `low` / `medium` / `high` / `xhigh` / `max`（省略时上游默认 `max`）。`modelOverrides` 仍然优先，可以在设置里关掉图片输入。
+
+### Fixed
+- **语音合成必须给音色。** `minimax_speak` / `minimax_speak_long` 的 `voice_id` 改为必填；缺省或只给空白串时本地直接报错，并提示用 `minimax_list_voices` 查询，不再把请求发给上游。上游把 `voice_setting.voice_id` 当必填：同步接口缺省报 `2013 invalid params, empty field`，异步接口报 `no voice_id found`；官方规格拉不到时，本地的规格校验发现不了这一项。
+
 ## 0.3.1
 
 ### Fixed

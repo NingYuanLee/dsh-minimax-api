@@ -50,6 +50,10 @@ test('工具注册：媒体工具齐全，model 必填，描述带当前模型�
   assert.ok(!requiredOf(f.registered.get('minimax_transcribe')).includes('model'));
   assert.deepEqual(propertyOf(f.registered.get('minimax_transcribe'), 'model').enum, ['asr-1.0']);
   assert.ok(requiredOf(f.registered.get('minimax_media_status')).includes('task_id'));
+  // 上游要求音色：两个语音工具的 voice_id 都是必填，缺省会被上游拒绝。
+  assert.ok(requiredOf(f.registered.get('minimax_speak')).includes('voice_id'));
+  assert.ok(requiredOf(f.registered.get('minimax_speak_long')).includes('voice_id'));
+  assert.match(propertyOf(f.registered.get('minimax_speak'), 'voice_id').description, /minimax_list_voices/);
   assert.deepEqual(requiredOf(f.registered.get('minimax_media_list')), []);
   // 通用调用只列同步 JSON 接口。
   assert.match(f.registered.get('minimax_api_call').description, /可用接口/);
