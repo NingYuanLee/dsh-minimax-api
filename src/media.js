@@ -634,8 +634,11 @@ export class MediaManager {
     }, context);
   }
   voiceSetting(args) {
-    const voice = {};
-    if (args.voice_id) voice.voice_id = args.voice_id;
+    // 上游把 voice_setting.voice_id 当必填：同步接口缺省报 2013 empty field，异步接口报 no voice_id found。
+    // 官方规格拉不到时本地规格校验发现不了这一项，所以这里先拦一道，给出能照做的提示。
+    const voiceId = typeof args.voice_id === 'string' ? args.voice_id.trim() : '';
+    if (!voiceId) throw new Error('语音合成必须指定音色 voice_id；可用 minimax_list_voices 查询可用音色');
+    const voice = { voice_id: voiceId };
     if (args.speed !== undefined) voice.speed = args.speed;
     if (args.vol !== undefined) voice.vol = args.vol;
     if (args.pitch !== undefined) voice.pitch = args.pitch;

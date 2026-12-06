@@ -7,9 +7,17 @@ const CATEGORIES = new Set(['chat', 'image', 'video', 'speech', 'music', 'resear
 const EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 // 当前可用的对话模型（官方 FAQ models.md）。
-// reasoningEfforts 只给支持思考等级的模型：M3.1-Flash 固定开启思考且可调档，
+// reasoningEfforts 只给支持思考等级的模型：M4 与 M3.1-Flash 强制开启思考且可调档，
 // M3 用 adaptive 思考、不接受 effort，所以不声明档位。
 export const CHAT_MODELS = [
+  {
+    // 原生多模态旗舰：文本 + 图片输入，思考深度可调（省略 effort 时上游默认 max）。
+    // 发现接口会列出它，但不带输入模态与档位；不写进内置常量的话，
+    // 它会按关键字兜底成纯文本模型，模型选择器里既不能贴图也没有思考档位。
+    id: 'MiniMax-M4', name: 'MiniMax M4',
+    contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'],
+    reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
+  },
   {
     id: 'MiniMax-M3.1-Flash', name: 'MiniMax M3.1 Flash',
     contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'],

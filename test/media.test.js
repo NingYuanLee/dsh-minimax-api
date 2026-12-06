@@ -125,6 +125,38 @@ test('语音：hex 音频解码后落盘', async t => {
   assert.equal(body.audio_setting.format, 'mp3');
 });
 
+test('语音：缺音色时本地拦截并提示查询音色，不发请求', async t => {
+  let requests = 0;
+  const f = await fixture(t, (req, res) => { requests++; json(res, { base_resp: { status_code: 0 } }); });
+  // 上游把 voice_setting.voice_id 当必填：同步接口缺省报 2013 empty field，异步接口报 no voice_id found。
+  // 官方规格拉不到时本地规格校验也发现不了，所以这里必须自己拦下来。
+  for (const call of [
+    () => f.manager.speech({ model: 'speech-2.8-hd', text: '你好' }, 's'),
+    () => f.manager.speakLong({ model: 'speech-2.8-hd', text: '你好' }, 's'),
+    // 空白串与类型不对的取值同样不算给了音色。
+    () => f.manager.speech({ model: 'speech-2.8-hd', text: '你好', voice_id: '   ' }, 's'),
+    () => f.manager.speech({ model: 'speech-2.8-hd', text: '你好', voice_id: 42 }, 's'),
+  ]) {
+    await assert.rejects(call(), error => {
+      assert.match(error.message, /voice_id/);
+      assert.match(error.message, /minimax_list_voices/);
+      return true;
+    });
+  }
+  assert.equal(requests, 0, '拦截发生在发请求之前');
+});
+
+test('语音：给了音色就原样下发，去掉首尾空白', async t => {
+  let body = null;
+  const f = await fixture(t, async (req, res) => {
+    body = JSON.parse(await readBody(req));
+    json(res, { data: { audio: hexOf(mp3), status: 2 }, extra_info: { audio_size: mp3.length, audio_format: 'mp3' }, base_resp: { status_code: 0 } });
+  });
+  const result = await f.manager.speech({ model: 'speech-2.8-hd', text: '你好', voice_id: '  Calm_Woman  ' }, 's');
+  assert.equal(result.status, 'saved');
+  assert.equal(body.voice_setting.voice_id, 'Calm_Woman');
+});
+
 test('音乐：hex 音频解码后落盘', async t => {
   let body = null;
   const f = await fixture(t, async (req, res) => {
@@ -383,7 +415,7 @@ test('异步长文本语音：失败与过期都给出可读原因，且不会�
     else if (req.url.startsWith('/v1/query/t2a_async_query_v2')) json(res, { task_id: 42, status, base_resp: { status_code: 0 } });
     else { res.writeHead(404); res.end('{}'); }
   });
-  const created = await f.manager.speakLong({ model: 'speech-2.8-hd', text: 'hello' }, 'owner-a');
+  const created = await f.manager.speakLong({ model: 'speech-2.8-hd', text: 'hello', voice_id: 'Calm_Woman' }, 'owner-a');
   const failed = await f.manager.poll(created.id, 'owner-a');
   assert.equal(failed.status, 'failed');
   assert.match(String(failed.error), /失败|过期/);
@@ -581,7 +613,7 @@ test('远端任务 7 天内没取回就过期：v1 视频与异步语音也一�
     else { res.writeHead(404); res.end('{}'); }
   });
   const video = await f.manager.video({ model: 'MiniMax-Hailuo-02', prompt: 'x' }, 's');
-  const speech = await f.manager.speakLong({ model: 'speech-2.8-hd', text: 'hi' }, 's');
+  const speech = await f.manager.speakLong({ model: 'speech-2.8-hd', text: 'hi', voice_id: 'Calm_Woman' }, 's');
   for (const task of [video, speech]) {
     assert.ok(Math.abs(Date.parse(task.expiresAt) - (Date.parse(task.createdAt) + 7 * 24 * 3600 * 1000)) < 1000);
     assert.equal(task.status, 'generating');
@@ -728,7 +760,7 @@ test('过期时间：图片 24 小时、H3 视频 7 天、v1 视频 1 小时、�
   const v1Done = await f.manager.poll(v1.id, 's');
   assert.equal(v1Done.status, 'saved');
   assert.ok(near(v1Done.expiresAt, Date.now() + 3600 * 1000), 'v1 成片地址 1 小时');
-  const speech = await f.manager.speakLong({ model: 'speech-2.8-hd', text: 'hello' }, 's');
+  const speech = await f.manager.speakLong({ model: 'speech-2.8-hd', text: 'hello', voice_id: 'Calm_Woman' }, 's');
   const speechDone = await f.manager.poll(speech.id, 's');
   assert.equal(speechDone.status, 'saved');
   assert.ok(near(speechDone.expiresAt, Date.now() + 9 * 3600 * 1000), '异步语音地址 9 小时');

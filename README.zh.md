@@ -34,7 +34,7 @@
 | `minimax_edit_image` | 图生图。`model` 必填：H3-Image 系列走 `/v1/images/edits`（1–16 张参考图），image-01 系列走 `/v1/image_generation`（1–5 张人像主体参考）。 |
 | `minimax_generate_video` | 视频生成。`model` 必填：H3 系列走 `/v2/video_generation`（文生视频、首帧、尾帧，参考图片 ≤9 / 参考视频 ≤3 / 参考音频 ≤3，以及 `generate_audio` 音频开关），Hailuo 与 01 系列走 `/v1/video_generation`（6 秒或 10 秒）。 |
 | `minimax_list_voices` | 查询当前账号可用的 `voice_id`（`system` / `voice_cloning` / `voice_generation` / `all`）。 |
-| `minimax_speak` | 同步文字转语音：`text` 最多 10000 字，`model`、`voice_id`、语速、音量、音高、情绪与格式。 |
+| `minimax_speak` | 同步文字转语音：`text` 最多 10000 字，`model` 与 `voice_id`（都必填）、语速、音量、音高、情绪与格式。 |
 | `minimax_speak_long` | 异步长文本语音：`text` 最多 100000 字，返回任务 id，用 `minimax_media_status` 取回。 |
 | `minimax_transcribe` | 语音转文字：上传音频文件并返回转写文本。只有一个模型（`asr-1.0`），可省略 `model`。 |
 | `minimax_generate_music` | 文本生成音乐。官方已退役 —— 见[音乐能力已退役](#音乐能力已退役)。 |
@@ -205,6 +205,7 @@ Remove-Item -Recurse -Force "$env:DSH_HOME\plugins\dsh-minimax-api"
 
 | 模型 | 上下文 | 推荐输出 | 图片输入 | 思考 |
 | --- | --- | --- | --- | --- |
+| `MiniMax-M4` | 1,000,000 | 131,072 | 支持 | 常开，档位 `low` / `medium` / `high` / `xhigh` / `max`（省略时上游默认 `max`） |
 | `MiniMax-M3.1-Flash` | 1,000,000 | 131,072 | 支持 | 常开，档位 `low` / `medium` / `high` / `xhigh` / `max` |
 | `MiniMax-M3` | 1,000,000 | 131,072 | 支持 | 自适应，不接受档位参数 |
 
@@ -219,12 +220,12 @@ MiniMax 的文本参数映射到 dsh 本来的控制点；它们按请求生效�
 | `max_completion_tokens`（Chat Completions）/ `max_tokens`（Anthropic）/ `max_output_tokens`（Responses） | 按所选协议把输出上限写到对应字段；不会下发已废弃的 `max_tokens`（Chat Completions 下） | dsh 每次调用决定上限；模型表的「最大输出」列是目录默认值（推荐 131072，上限 524288） |
 | `reasoning_effort`（Chat Completions） | 以 `reasoning_effort` 下发 `low` / `medium` / `high` / `xhigh` / `max`；未选档位时不下发，交给服务端默认值（`max`） | 模型选择器里的推理等级；可选档位来自模型表的思考列 |
 | `output_config.effort`（Anthropic 兼容） | 以 `output_config.effort` 下发同样的五个档位 | 同一个推理等级 |
-| `thinking` | 只会下发 `adaptive`。Anthropic 通道强制自适应思考，因为 pi-ai 默认会发 `type: "enabled"` + `budget_tokens` 的 Anthropic 原生形式，MiniMax 不接受 | 隐式：`MiniMax-M3.1-Flash` 始终思考；`MiniMax-M3` 在选了档位时思考，否则沿用服务端默认 |
+| `thinking` | 只会下发 `adaptive`。Anthropic 通道强制自适应思考，因为 pi-ai 默认会发 `type: "enabled"` + `budget_tokens` 的 Anthropic 原生形式，MiniMax 不接受 | 隐式：`MiniMax-M4` 与 `MiniMax-M3.1-Flash` 始终思考；`MiniMax-M3` 在选了档位时思考，否则沿用服务端默认 |
 | `reasoning_content` | 作为模型的思考通道解析；不下发开关（`reasoning_split` 默认就是拆分形态） | 只读 |
 | `temperature` / `top_p` | 不作为可调项下发；MiniMax 本来也忽略这两个值（固定 1 与 0.95） | 不可用 —— 上游会忽略 |
 | `service_tier`、`reasoning_split`、文本接口的 `seed` | 未暴露：适配器没有对应字段 | 不可用 |
 
-两条通道的差异需要知道：`MiniMax-M3` 在 OpenAI 兼容通道默认自适应思考，在 Anthropic 兼容通道默认不思考；`MiniMax-M3.1-Flash` 在两条通道都拒绝 `thinking: disabled`。插件因此从不下发「关闭思考」的请求。
+两条通道的差异需要知道：`MiniMax-M3` 在 OpenAI 兼容通道默认自适应思考，在 Anthropic 兼容通道默认不思考；`MiniMax-M4` 与 `MiniMax-M3.1-Flash` 在两条通道都拒绝 `thinking: disabled`。插件因此从不下发「关闭思考」的请求。
 
 对话模型清单由 `GET {root}/v1/models` 与插件内置常量合并得到。媒体模型清单是另一条来源：来自官方接口规格，因此会随上游变化，而不是写死在插件里。
 
@@ -273,7 +274,7 @@ MiniMax 已退役音乐模型，并且自 **2026-08-20** 起音乐 API 不再向
 - **对话：** 在模型选择器里选择 **MiniMax**。只有对话模型在列；设置页的模型表就是选择器看到的内容，删一行并保存即可隐藏该模型。
 - **图片：** 调用时指定 `model`；一次调用即生成并保存；用绝对本地路径内联展示 —— `![alt](<D:/path/result-1.png>)`。dsh Web 通过 `/api/file` 提供该文件，单文件上限 20 MiB。
 - **视频：** 指定 `model` 并提交任务后，用返回的 `task_id` 反复调用 `minimax_media_status`，直到结果保存完成或任务失败；状态卡片不会自行刷新。提交状态未知的任务不要重复提交，否则会重复计费。
-- **语音：** `minimax_speak` 处理 1 万字符以内的文本并写出音频文件；`minimax_speak_long` 提交异步长文本任务并返回任务 id，用 `minimax_media_status` 取回；两者都要显式指定 `model`，`minimax_list_voices` 返回可传给它们的 `voice_id`。`minimax_transcribe` 上传本地音频并返回转写文本。
+- **语音：** `minimax_speak` 处理 1 万字符以内的文本并写出音频文件；`minimax_speak_long` 提交异步长文本任务并返回任务 id，用 `minimax_media_status` 取回；两者都要显式指定 `model` 与 `voice_id`（上游拒绝缺省音色），`minimax_list_voices` 返回可传给它们的 `voice_id`。`minimax_transcribe` 上传本地音频并返回转写文本。
 - **生成记录：** `设置 → MiniMax API` 的「多模态生成」区块列出全部本地生成记录，可按类型、状态、创建时间、工作区筛选；「详情」弹窗里有完整信息、「打开文件夹」与「下载 / 重新下载」（有效期内可多次下载，不会重新生成），「删除」移除失效记录，「清理失效记录」一次清掉全部失效记录。
 - **展示：** 视频与音频出现在工具结果卡片播放器里。不要用 Markdown 图片语法内联它们 —— 聊天不会渲染，只会显示裂图。
 
