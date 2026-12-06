@@ -800,11 +800,15 @@ test('详情弹窗：已保存的记录可以打开文件夹、重新下载，�
 test('多模态生成区块：按类型、状态、工作区筛选，创建时间用悬浮日历选时间段', async () => {
   const Client = loadClient();
   const now = new Date();
+  // 「今天」的两条记录用本地当天中午当基准，不用 now-1h：
+  // now-1h 在某些时区（CI 的 UTC 凌晨）会落到前一天，
+  // 于是「起始当天起」的筛选结果为空，测试随跑批时间时好时坏。
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
   const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1, 12);
   // 宿主按创建时间倒序返回，前端不再重排。
   const rows = [
-    { id: 'b', kind: 'video', model: 'MiniMax-H3', status: 'generating', prompt: '猫在跳舞', workspace: 'D:\\work\\beta', createdAt: new Date(now.getTime() - 3600 * 1000).toISOString(), canDownload: true, canDelete: false, files: [] },
-    { id: 'c', kind: 'speech', model: 'speech-2.8-hd', status: 'failed', prompt: '你好', workspace: 'D:\\work\\alpha', createdAt: new Date(now.getTime() - 2 * 3600 * 1000).toISOString(), canDownload: false, canDelete: true, files: [] },
+    { id: 'b', kind: 'video', model: 'MiniMax-H3', status: 'generating', prompt: '猫在跳舞', workspace: 'D:\\work\\beta', createdAt: new Date(today.getTime() - 3600 * 1000).toISOString(), canDownload: true, canDelete: false, files: [] },
+    { id: 'c', kind: 'speech', model: 'speech-2.8-hd', status: 'failed', prompt: '你好', workspace: 'D:\\work\\alpha', createdAt: new Date(today.getTime() - 2 * 3600 * 1000).toISOString(), canDownload: false, canDelete: true, files: [] },
     { id: 'a', kind: 'image', model: 'image-01', status: 'saved', prompt: '一只猫', params: { n: 1 }, workspace: 'D:\\work\\alpha', createdAt: previousMonth.toISOString(), canDownload: false, canDelete: false, files: [] },
   ];
   await withTasks(Client, rows, async current => {
