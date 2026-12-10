@@ -7,9 +7,15 @@ const CATEGORIES = new Set(['chat', 'image', 'video', 'speech', 'music', 'resear
 const EFFORTS = new Set(['none', 'low', 'medium', 'high', 'xhigh', 'max']);
 
 // 当前可用的对话模型（官方 FAQ models.md）。
-// reasoningEfforts 只给支持思考等级的模型：M3.1-Flash 固定开启思考且可调档，
+// reasoningEfforts 只给支持思考等级的模型：M4 和 M3.1-Flash 固定开启思考且可调档，
 // M3 用 adaptive 思考、不接受 effort，所以不声明档位。
 export const CHAT_MODELS = [
+  {
+    // /v1/models 报告 M4 是否列出，但不带输入模态或思考档位。
+    id: 'MiniMax-M4', name: 'MiniMax M4', requireDiscovery: true,
+    contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'],
+    reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' },
+  },
   {
     id: 'MiniMax-M3.1-Flash', name: 'MiniMax M3.1 Flash',
     contextWindow: 1000000, maxTokens: 131072, input: ['text', 'image'],
@@ -168,12 +174,14 @@ export function readCatalog(body, overrides = []) {
     if (body.data.length > 2000) throw new Error('模型接口必须返回有界的 data 数组');
     for (const raw of body.data) push(raw);
   }
-  for (const model of CHAT_MODELS) push({ id: model.id, name: model.name });
+  for (const model of CHAT_MODELS) {
+    if (!model.requireDiscovery || byId.has(model.id)) push({ id: model.id, name: model.name });
+  }
   for (const model of MEDIA_MODELS) push({ id: model.id });
   return rows;
 }
 
-// 模型选择器只显示对话模型。用户没配置模型表时给出内置的两款对话模型。
+// 未配置覆盖时，模型选择器显示全部已发现和回退的对话模型。
 export function chatModels(catalog, overrides = []) {
   const selected = new Set(overrides.map(row => row?.id).filter(Boolean));
   const rows = catalog.filter(x => x.category === 'chat' && (!selected.size || selected.has(x.id)));

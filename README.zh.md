@@ -205,8 +205,11 @@ Remove-Item -Recurse -Force "$env:DSH_HOME\plugins\dsh-minimax-api"
 
 | 模型 | 上下文 | 推荐输出 | 图片输入 | 思考 |
 | --- | --- | --- | --- | --- |
+| `MiniMax-M4` | 1,000,000 | 131,072 | 支持 | 常开，档位 `low` / `medium` / `high` / `xhigh` / `max` |
 | `MiniMax-M3.1-Flash` | 1,000,000 | 131,072 | 支持 | 常开，档位 `low` / `medium` / `high` / `xhigh` / `max` |
 | `MiniMax-M3` | 1,000,000 | 131,072 | 支持 | 自适应，不接受档位参数 |
+
+当 `GET /v1/models` 列出 M4 时，插件按 [MiniMax API 文档](https://platform.minimax.io/docs/api-reference/text-openai-api) 补齐图片输入和思考档位。已保存的模型配置仍然优先。
 
 已退役、不再可调用：`MiniMax-M2`、`M2.1`、`M2.5`、`M2.7`、`M2.7-highspeed`、`M1`、`Text-01`、`VL-01`、`abab6.5`。M Plan 用户会被自动路由到 `MiniMax-M3.1-Flash`。
 
