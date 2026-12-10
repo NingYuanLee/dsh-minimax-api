@@ -2,6 +2,11 @@
 
 All notable changes to `dsh-minimax-api` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+- 发现接口列出 MiniMax-M4 时，自动补齐图片输入和五个思考档位。用户配置仍可覆盖这些能力。
+
 ## 0.3.1
 
 ### Fixed

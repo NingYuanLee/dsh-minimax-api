@@ -35,6 +35,23 @@ test('显式覆盖支持未来模型，且不伪造验证状态', () => {
   assert.equal(chatModels(c, [{ id: 'future' }])[0].contextWindow, 10000);
 });
 
+test('稀疏的 M4 发现记录自动补齐图片输入和五个思考档位', () => {
+  const discovered = { object: 'list', data: [{ id: 'MiniMax-M4', object: 'model', created: 1, owned_by: 'minimax' }] };
+  const m4 = chatModels(readCatalog(discovered)).find(model => model.id === 'MiniMax-M4');
+  assert.equal(m4.contextWindow, 1000000);
+  assert.deepEqual(m4.input, ['text', 'image']);
+  assert.deepEqual(m4.reasoningEfforts, { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' });
+});
+
+test('未发现 M4 时保持原有模型名单，显式配置仍然优先', () => {
+  const response = { data: [{ id: 'MiniMax-M3' }] };
+  assert.ok(!chatModels(readCatalog(response)).some(model => model.id === 'MiniMax-M4'));
+  const overrides = [{ id: 'MiniMax-M4', imageSupported: false, reasoningEfforts: ['low'] }];
+  assert.deepEqual(chatModels(readCatalog(response, overrides), overrides).map(model => ({
+    id: model.id, input: model.input, reasoningEfforts: model.reasoningEfforts,
+  })), [{ id: 'MiniMax-M4', input: ['text'], reasoningEfforts: { low: 'low' } }]);
+});
+
 test('地址规整：根地址补 /v1，保留 /anthropic 与部署前缀', () => {
   assert.equal(normalizeBaseURL('https://api.minimax.io'), 'https://api.minimax.io/v1');
   assert.equal(normalizeBaseURL('https://api.minimax.io/'), 'https://api.minimax.io/v1');
