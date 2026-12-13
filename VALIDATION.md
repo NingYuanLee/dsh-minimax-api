@@ -2,6 +2,12 @@
 
 本文件区分三类结论：**本地实测**（在本机可复现）、**来自官方文档**（引用上游链接，尚未用真实凭据调用）、**未验证**（明确留白，不做承诺）。
 
+## DSH 0.3.0-rc.1 兼容迁移（2026-12-12）
+
+- `engines.dsh` 从 `>=0.2.1-rc.2 <0.3.0-0 || >=0.2.2-0 <0.3.0-0` 更新为 `>=0.3.0-rc.1 <0.4.0-0`。改动依据安装版 `docs/upgrade-guide/v0.2.3-alpha.2/react-19-client-runtime/guide.zh.md`：Client 宿主已升级到 React 19.3，客户端清单应声明 React 与 React DOM `^19.3.1`，浏览器继续使用宿主共享模块。源码只使用 `createElement` 与 hook，未发现 React 19 移除的 API。
+- `dsh-credentials`、`dsh-llm-pi-ai`、`dsh-tools` peer 与开发用 `dsh-llm` 范围均更新至 `>=0.3.0-rc.1 <0.4.0-0`；React 与 React DOM peer 和开发树 React 版本更新为 `^19.3.1`。重建产物仍从宿主模块加载 `react`，没有打包私有 React 副本。
+- 以安装版 DSH 0.3.0-rc.1 的四个 SDK 包及 React 19.3.1 重装依赖后，`npm test` 181 项全过，`npm run check` 与 `npm run build` 通过。目标 DSH 0.3.0-rc.1 的干净 profile 安装与浏览器运行仍未验证，发布前需补做目标宿主集成验收。
+
 - 插件：`dsh-minimax-api`，版本 `0.1.0`
 - 记录日期：2026-11-05
 - 记录范围：本轮改造（由 Grok 网关插件改造为 MiniMax 官方 API 插件）
