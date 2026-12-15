@@ -205,8 +205,11 @@ The settings page writes the API key into the dsh credential service under the r
 
 | Model | Context | Recommended output | Image input | Thinking |
 | --- | --- | --- | --- | --- |
+| `MiniMax-M4` | 1,000,000 | 131,072 | yes | Always on; depth `low` / `medium` / `high` / `xhigh` / `max` |
 | `MiniMax-M3.1-Flash` | 1,000,000 | 131,072 | yes | Always on; depth `low` / `medium` / `high` / `xhigh` / `max` |
 | `MiniMax-M3` | 1,000,000 | 131,072 | yes | Adaptive; no effort dial |
+
+When `GET /v1/models` lists M4, the plugin supplies the image and reasoning capabilities described in the [MiniMax API reference](https://platform.minimax.io/docs/api-reference/text-openai-api). Saved model overrides still take priority.
 
 Retired and no longer callable: `MiniMax-M2`, `M2.1`, `M2.5`, `M2.7`, `M2.7-highspeed`, `M1`, `Text-01`, `VL-01` and `abab6.5`. M Plan users are routed to `MiniMax-M3.1-Flash` automatically.
 
