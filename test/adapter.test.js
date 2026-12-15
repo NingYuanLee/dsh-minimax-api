@@ -5,6 +5,12 @@ import { once } from 'node:events';
 import { LlmAdapter, createUserMessage, createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm';
 import { buildChatAdapter, createAdapterScope, registerChatRoute } from '../src/adapter.js';
 
+function adapterContext(get = () => undefined) {
+  // Cordis 4.2 Service-backed plugins register through reflect.provide.
+  // This lightweight context keeps the isolated adapter tests on that surface.
+  return { fiber: { entry: { options: { id: 'test-adapter' } } }, logger: console, get, reflect: { provide() {} }, isolate: {} };
+}
+
 test('共享 provider 服务在刷新时替换配置，不重复注册或泄漏直接密钥', async () => {
   const calls = [];
   const handle = Object.assign(() => calls.push('dispose'), { replace: profile => calls.push(['replace', profile]) });
@@ -45,7 +51,7 @@ test('official adapter preserves tool call roundtrip and credential reference', 
     res.end('data: [DONE]\n\n');
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); t.after(() => server.close());
-  const ctx = { fiber: {}, logger: console, get: name => name === 'credentials' ? { resolve: async ref => ref === 'TEST_MINIMAX_KEY' ? { value: 'test-secret' } : undefined, readRecord: async () => undefined, listRecords: async () => [] } : undefined };
+  const ctx = adapterContext(name => name === 'credentials' ? { resolve: async ref => ref === 'TEST_MINIMAX_KEY' ? { value: 'test-secret' } : undefined, readRecord: async () => undefined, listRecords: async () => [] } : undefined);
   const adapter = buildChatAdapter(ctx, { api: 'openai-completions', baseURL: `http://127.0.0.1:${server.address().port}/v1`, apiKeyEnv: 'TEST_MINIMAX_KEY', models: [{ id: 'MiniMax-M3.1-Flash', contextWindow: 1000000, maxTokens: 131072 }] }, 'direct-test-secret');
   // The capture must yield the official adapter, not a look-alike: this is the
   // assertion that turns a dsh registration change into a failing test.
@@ -79,7 +85,7 @@ test('文本参数下发：思考档位走 reasoning_effort，输出上限走 ma
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); t.after(() => server.close());
   const credentials = { resolve: async ref => ref === 'TEST_MINIMAX_KEY' ? { value: 'test-secret' } : undefined, readRecord: async () => undefined, listRecords: async () => [] };
-  const ctx = { fiber: {}, logger: console, get: name => name === 'credentials' ? credentials : undefined };
+  const ctx = adapterContext(name => name === 'credentials' ? credentials : undefined);
   const adapter = buildChatAdapter(ctx, {
     api: 'openai-completions',
     baseURL: `http://127.0.0.1:${server.address().port}/v1`,
@@ -124,7 +130,7 @@ test('Anthropic 兼容通道：只发 thinking adaptive + output_config.effort�
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening'); t.after(() => server.close());
   const credentials = { resolve: async ref => ref === 'TEST_MINIMAX_KEY' ? { value: 'test-secret' } : undefined, readRecord: async () => undefined, listRecords: async () => [] };
-  const ctx = { fiber: {}, logger: console, get: name => name === 'credentials' ? credentials : undefined };
+  const ctx = adapterContext(name => name === 'credentials' ? credentials : undefined);
   const adapter = buildChatAdapter(ctx, {
     api: 'anthropic-messages',
     baseURL: `http://127.0.0.1:${server.address().port}/anthropic`,
@@ -155,7 +161,7 @@ test('Responses 不带 Chat Completions 的兼容字段，否则模型列表是�
   // 0.2.1 resolves the route credential before listing models; supply one so the
   // assertion still exercises the compat gate instead of the missing-credential path.
   const credentials = { resolve: async ref => ref === 'TEST_MINIMAX_KEY' ? { value: 'test-secret' } : undefined, readRecord: async () => undefined, listRecords: async () => [] };
-  const ctx = { fiber: {}, logger: console, get: name => name === 'credentials' ? credentials : undefined };
+  const ctx = adapterContext(name => name === 'credentials' ? credentials : undefined);
   const models = [{ id: 'MiniMax-M3.1-Flash', contextWindow: 1000000, maxTokens: 131072, input: ['text'] }];
   const dropped = buildChatAdapter(ctx, { api: 'openai-responses', baseURL: 'http://127.0.0.1:8317/v1', apiKeyEnv: 'TEST_MINIMAX_KEY', models, compat: { thinkingFormat: 'openai', maxTokensField: 'max_completion_tokens' } });
   assert.deepEqual(await dropped.listModels('minimax-api'), []);

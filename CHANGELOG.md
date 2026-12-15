@@ -7,6 +7,11 @@ All notable changes to `dsh-minimax-api` are recorded here. The format follows [
 ### Fixed
 - 发现接口列出 MiniMax-M4 时，自动补齐图片输入和五个思考档位。用户配置仍可覆盖这些能力。
 
+## 0.4.0 — 2026-12-13
+
+### Changed
+- **为 DSH 0.3.0-rc.1 更新兼容声明。** `dsh-*` peer 与开发 SDK 依赖切换到 0.3.0-rc.1 系列；客户端依赖切换到 React 19.3.1，与 DSH 0.3 的共享 React 运行时一致；`engines.dsh` 现在限制为 `>=0.3.0-rc.1 <0.4.0-0`。
+
 ## 0.3.1
 
 ### Fixed
